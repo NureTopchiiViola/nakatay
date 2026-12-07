@@ -97,6 +97,10 @@ public class TestDriveAvailabilityService {
                 && time.getNano() == 0;
     }
 
+    public boolean isValidFutureSlot(Instant scheduledAt) {
+        return scheduledAt != null && isFutureValidSlot(scheduledAt, Instant.now());
+    }
+
     private void validateRequest(Long carTrimId, LocalDate from, LocalDate to, Instant scheduledAt) {
         if (carTrimId == null || carTrimId <= 0) {
             throw new IllegalArgumentException("carTrimId має бути додатним числом");

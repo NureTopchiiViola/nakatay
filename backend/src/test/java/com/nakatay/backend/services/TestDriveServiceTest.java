@@ -17,6 +17,7 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.TemporalAdjusters;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -111,6 +112,42 @@ class TestDriveServiceTest {
                         new CreateTestDriveRequest(5L, scheduledAt, "Олена Коваль", "0671234567")));
 
         verify(testDriveRepository, never()).save(any(TestDrive.class));
+    }
+
+    @Test
+    void getsOnlyTheAuthenticatedUsersTestDrives() {
+        Instant scheduledAt = nextMondayAtTen();
+        TestDrive testDrive = new TestDrive();
+        testDrive.setId(7L);
+        testDrive.setUser(user);
+        testDrive.setCarTrim(carTrim);
+        testDrive.setScheduledAt(scheduledAt);
+        testDrive.setStatus("PENDING");
+        testDrive.setContactName("Олена Коваль");
+        testDrive.setContactPhone("0671234567");
+        OffsetDateTime createdAt = OffsetDateTime.now(ZoneOffset.UTC);
+        testDrive.setCreatedAt(createdAt);
+        when(testDriveRepository.findAllForUser(10L))
+                .thenReturn(List.of(testDrive));
+
+        var responses = testDriveService.getTestDrives(user);
+
+        assertEquals(1, responses.size());
+        assertEquals(7L, responses.get(0).id());
+        assertEquals(5L, responses.get(0).carTrimId());
+        assertEquals(scheduledAt, responses.get(0).scheduledAt());
+        assertEquals("PENDING", responses.get(0).status());
+        assertEquals(createdAt, responses.get(0).createdAt());
+        verify(testDriveRepository).findAllForUser(10L);
+    }
+
+    @Test
+    void rejectsUnauthenticatedTestDriveListRequests() {
+        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
+                () -> testDriveService.getTestDrives(null));
+
+        assertEquals(HttpStatus.UNAUTHORIZED, exception.getStatusCode());
+        verifyNoInteractions(testDriveRepository);
     }
 
     private Instant nextMondayAtTen() {

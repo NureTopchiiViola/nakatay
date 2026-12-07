@@ -22,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 
 @Tag(name = "Тест-драйви")
 @RestController
@@ -31,6 +32,14 @@ public class TestDriveController {
 
     private final TestDriveAvailabilityService availabilityService;
     private final TestDriveService testDriveService;
+
+    @Operation(summary = "Отримати список власних записів на тест-драйв")
+    @GetMapping
+    public List<TestDriveResponse> getTestDrives(
+            @AuthenticationPrincipal User currentUser
+    ) {
+        return testDriveService.getTestDrives(currentUser);
+    }
 
     @Operation(
             summary = "Створити запис на тест-драйв",

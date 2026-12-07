@@ -14,6 +14,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.List;
+
 @Service
 @RequiredArgsConstructor
 public class TestDriveService {
@@ -21,6 +23,18 @@ public class TestDriveService {
     private final CarTrimRepository carTrimRepository;
     private final TestDriveRepository testDriveRepository;
     private final TestDriveAvailabilityService availabilityService;
+
+    @Transactional(readOnly = true)
+    public List<TestDriveResponse> getTestDrives(User user) {
+        if (user == null || user.getId() == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Потрібна авторизація");
+        }
+
+        return testDriveRepository.findAllForUser(user.getId())
+                .stream()
+                .map(this::toResponse)
+                .toList();
+    }
 
     @Transactional
     public TestDriveResponse createTestDrive(User user, CreateTestDriveRequest request) {
@@ -45,14 +59,18 @@ public class TestDriveService {
         testDrive.setContactPhone(request.contactPhone().trim());
 
         TestDrive saved = testDriveRepository.save(testDrive);
+        return toResponse(saved);
+    }
+
+    private TestDriveResponse toResponse(TestDrive testDrive) {
         return new TestDriveResponse(
-                saved.getId(),
-                carTrim.getId(),
-                saved.getScheduledAt(),
-                saved.getStatus(),
-                saved.getContactName(),
-                saved.getContactPhone(),
-                saved.getCreatedAt()
+                testDrive.getId(),
+                testDrive.getCarTrim().getId(),
+                testDrive.getScheduledAt(),
+                testDrive.getStatus(),
+                testDrive.getContactName(),
+                testDrive.getContactPhone(),
+                testDrive.getCreatedAt()
         );
     }
 

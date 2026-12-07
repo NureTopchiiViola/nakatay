@@ -1,12 +1,21 @@
 package com.nakatay.backend.controllers;
 
+import com.nakatay.backend.dto.request.CreateTestDriveRequest;
 import com.nakatay.backend.dto.response.TestDriveAvailabilityResponse;
+import com.nakatay.backend.dto.response.TestDriveResponse;
+import com.nakatay.backend.models.User;
 import com.nakatay.backend.services.TestDriveAvailabilityService;
+import com.nakatay.backend.services.TestDriveService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -21,6 +30,23 @@ import java.time.LocalDate;
 public class TestDriveController {
 
     private final TestDriveAvailabilityService availabilityService;
+    private final TestDriveService testDriveService;
+
+    @Operation(
+            summary = "Створити запис на тест-драйв",
+            description = """
+                    Потрібна авторизація. `scheduledAt` передається як ISO-8601 UTC timestamp.
+                    Слот приймається, якщо він відповідає графіку (понеділок–субота, 09:00–18:00 UTC)
+                    та ще не заброньований для цієї комплектації.
+                    """)
+    @PostMapping
+    public ResponseEntity<TestDriveResponse> createTestDrive(
+            @RequestBody CreateTestDriveRequest request,
+            @AuthenticationPrincipal User currentUser
+    ) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(testDriveService.createTestDrive(currentUser, request));
+    }
 
     @Operation(
             summary = "Перевірити доступність слотів для тест-драйву",

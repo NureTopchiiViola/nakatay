@@ -19,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
+import java.util.function.BooleanSupplier;
 
 @Service
 @RequiredArgsConstructor
@@ -56,9 +57,7 @@ public class ReviewService {
 
     @Transactional(readOnly = true)
     public List<ReviewResponse> getReviewsForCar(Long carModelId) {
-        if (carModelId == null || carModelId <= 0) {
-            throw new IllegalArgumentException("carId має бути додатним числом");
-        }
+        requirePositiveId(carModelId, "carId");
 
         CarModel carModel = carModelRepository.findById(carModelId)
                 .filter(model -> !model.isDeleted())
@@ -71,34 +70,57 @@ public class ReviewService {
     }
 
     private CustomerOrder findOrderForReview(Long orderId, User user, CarModel carModel) {
-        if (orderId <= 0) {
-            throw new IllegalArgumentException("orderId має бути додатним числом");
-        }
-        CustomerOrder order = orderRepository.findById(orderId)
+        requirePositiveId(orderId, "orderId");
+        CustomerOrder order = orderRepository.findByIdForReview(orderId)
                 .orElseThrow(() -> new ResourceNotFoundException("Замовлення не знайдено"));
-        if (order.getUser() == null || !user.getId().equals(order.getUser().getId())) {
-            throw new ResourceNotFoundException("Замовлення не знайдено");
-        }
-        if (order.getCarTrim() == null
-                || !carModel.getId().equals(order.getCarTrim().getCarModel().getId())) {
-            throw new IllegalArgumentException("Замовлення не належить до цієї моделі автомобіля");
-        }
+        validateReviewSource(
+                user,
+                carModel,
+                order.getUser(),
+                order.getStatus(),
+                order.getCarTrim() == null ? null : order.getCarTrim().getCarModel(),
+                () -> reviewRepository.existsForOrder(orderId),
+                ReviewSourceType.ORDER
+        );
         return order;
     }
 
     private TestDrive findTestDriveForReview(Long testDriveId, User user, CarModel carModel) {
-        if (testDriveId <= 0) {
-            throw new IllegalArgumentException("testDriveId має бути додатним числом");
-        }
-        TestDrive testDrive = testDriveRepository.findById(testDriveId)
+        requirePositiveId(testDriveId, "testDriveId");
+        TestDrive testDrive = testDriveRepository.findByIdForReview(testDriveId)
                 .orElseThrow(() -> new ResourceNotFoundException("Запис на тест-драйв не знайдено"));
-        if (testDrive.getUser() == null || !user.getId().equals(testDrive.getUser().getId())) {
-            throw new ResourceNotFoundException("Запис на тест-драйв не знайдено");
-        }
-        if (!carModel.getId().equals(testDrive.getCarTrim().getCarModel().getId())) {
-            throw new IllegalArgumentException("Тест-драйв не стосується цієї моделі автомобіля");
-        }
+        validateReviewSource(
+                user,
+                carModel,
+                testDrive.getUser(),
+                testDrive.getStatus(),
+                testDrive.getCarTrim() == null ? null : testDrive.getCarTrim().getCarModel(),
+                () -> reviewRepository.existsForTestDrive(testDriveId),
+                ReviewSourceType.TEST_DRIVE
+        );
         return testDrive;
+    }
+
+    private void validateReviewSource(
+            User user,
+            CarModel carModel,
+            User sourceUser,
+            String status,
+            CarModel sourceCarModel,
+            BooleanSupplier reviewExists,
+            ReviewSourceType sourceType) {
+        if (sourceUser == null || !user.getId().equals(sourceUser.getId())) {
+            throw new ResourceNotFoundException(sourceType.notFoundMessage);
+        }
+        if (!isCompleted(status)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, sourceType.incompleteMessage);
+        }
+        if (sourceCarModel == null || !carModel.getId().equals(sourceCarModel.getId())) {
+            throw new IllegalArgumentException(sourceType.modelMismatchMessage);
+        }
+        if (reviewExists.getAsBoolean()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, sourceType.duplicateMessage);
+        }
     }
 
     private void validateRequest(User user, CreateReviewRequest request) {
@@ -108,8 +130,9 @@ public class ReviewService {
         if (request == null) {
             throw new IllegalArgumentException("Дані відгуку обов'язкові");
         }
-        if (request.carModelId() == null || request.carModelId() <= 0) {
-            throw new IllegalArgumentException("carModelId має бути додатним числом");
+        requirePositiveId(request.carModelId(), "carModelId");
+        if ((request.orderId() == null) == (request.testDriveId() == null)) {
+            throw new IllegalArgumentException("Вкажіть рівно один завершений orderId або testDriveId");
         }
         if (request.rating() == null || request.rating() < 1 || request.rating() > 5) {
             throw new IllegalArgumentException("Рейтинг має бути від 1 до 5");
@@ -122,6 +145,16 @@ public class ReviewService {
         }
     }
 
+    private void requirePositiveId(Long id, String fieldName) {
+        if (id == null || id <= 0) {
+            throw new IllegalArgumentException(fieldName + " має бути додатним числом");
+        }
+    }
+
+    private boolean isCompleted(String status) {
+        return status != null && "COMPLETED".equalsIgnoreCase(status.trim());
+    }
+
     private ReviewResponse toResponse(Review review) {
         return new ReviewResponse(
                 review.getId(),
@@ -129,5 +162,36 @@ public class ReviewService {
                 review.getComment(),
                 review.getCreatedAt()
         );
+    }
+
+    private enum ReviewSourceType {
+        ORDER(
+                "Замовлення не знайдено",
+                "Відгук можна залишити лише для завершеного замовлення",
+                "Замовлення не належить до цієї моделі автомобіля",
+                "Для цього замовлення відгук уже залишено"
+        ),
+        TEST_DRIVE(
+                "Запис на тест-драйв не знайдено",
+                "Відгук можна залишити лише після завершення тест-драйву",
+                "Тест-драйв не стосується цієї моделі автомобіля",
+                "Для цього тест-драйву відгук уже залишено"
+        );
+
+        private final String notFoundMessage;
+        private final String incompleteMessage;
+        private final String modelMismatchMessage;
+        private final String duplicateMessage;
+
+        ReviewSourceType(
+                String notFoundMessage,
+                String incompleteMessage,
+                String modelMismatchMessage,
+                String duplicateMessage) {
+            this.notFoundMessage = notFoundMessage;
+            this.incompleteMessage = incompleteMessage;
+            this.modelMismatchMessage = modelMismatchMessage;
+            this.duplicateMessage = duplicateMessage;
+        }
     }
 }

@@ -1,12 +1,15 @@
 package com.nakatay.backend.repositories;
 
 import com.nakatay.backend.models.TestDrive;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 
 public interface TestDriveRepository extends JpaRepository<TestDrive, Long> {
 
@@ -17,6 +20,10 @@ public interface TestDriveRepository extends JpaRepository<TestDrive, Long> {
             ORDER BY td.createdAt DESC, td.id DESC
             """)
     List<TestDrive> findAllForUser(@Param("userId") Long userId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT td FROM TestDrive td WHERE td.id = :testDriveId")
+    Optional<TestDrive> findByIdForReview(@Param("testDriveId") Long testDriveId);
 
     @Query("""
             SELECT td.scheduledAt

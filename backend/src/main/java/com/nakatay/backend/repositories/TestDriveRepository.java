@@ -11,6 +11,14 @@ import java.util.List;
 public interface TestDriveRepository extends JpaRepository<TestDrive, Long> {
 
     @Query("""
+            SELECT td
+            FROM TestDrive td
+            WHERE td.user.id = :userId
+            ORDER BY td.createdAt DESC, td.id DESC
+            """)
+    List<TestDrive> findAllForUser(@Param("userId") Long userId);
+
+    @Query("""
             SELECT td.scheduledAt
             FROM TestDrive td
             WHERE td.carTrim.id = :carTrimId

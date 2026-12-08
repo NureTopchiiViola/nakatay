@@ -506,3 +506,96 @@ export async function updateOrderStatus(orderId: number, status: OrderStatus): P
   }
   return data;
 }
+
+export interface TestDriveAvailableDate {
+  date: string;
+  availableSlots: string[];
+}
+
+export interface TestDriveAvailabilityResponse {
+  availableDates: TestDriveAvailableDate[];
+  scheduledAt: string | null;
+  scheduledAtAvailable: boolean | null;
+}
+
+export interface CreateTestDrivePayload {
+  carTrimId: number;
+  scheduledAt: string;
+  contactName: string;
+  contactPhone: string;
+}
+
+export interface TestDriveBookingResponse {
+  id: number;
+  carTrimId: number;
+  scheduledAt: string;
+  status: string;
+  contactName: string;
+  contactPhone: string;
+  createdAt: string;
+}
+
+export async function fetchTestDriveAvailability(
+  carTrimId: number,
+  from: string,
+  to: string,
+  signal?: AbortSignal,
+): Promise<TestDriveAvailabilityResponse> {
+  const params = new URLSearchParams({
+    carTrimId: String(carTrimId),
+    from,
+    to,
+  });
+
+  const response = await fetch(
+    `${API_BASE_URL}/api/test-drives/availability?${params.toString()}`,
+    {
+      signal,
+      headers: {
+        Accept: 'application/json',
+      },
+    },
+  );
+
+  if (!response.ok) {
+    throw new Error(`Failed to fetch test drive availability: ${response.status}`);
+  }
+
+  return (await response.json()) as TestDriveAvailabilityResponse;
+}
+
+export async function createTestDrive(
+  payload: CreateTestDrivePayload,
+): Promise<TestDriveBookingResponse> {
+  const token = getAccessToken();
+  if (!token) {
+    throw new Error('Unauthorized');
+  }
+
+  const response = await fetch(`${API_BASE_URL}/api/test-drives`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+  });
+
+  if (response.status === 401 || response.status === 403) {
+    throw new Error('Unauthorized');
+  }
+
+  if (!response.ok) {
+    let message = `Failed to create test drive: ${response.status}`;
+    try {
+      const errBody = (await response.json()) as { message?: string; error?: string };
+      if (errBody.message) message = errBody.message;
+      else if (errBody.error) message = errBody.error;
+    } catch {
+    }
+    throw new Error(message);
+  }
+
+  return (await response.json()) as TestDriveBookingResponse;
+}

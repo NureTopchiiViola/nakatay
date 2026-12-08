@@ -283,7 +283,7 @@ export function CarDetails() {
                 <span className="action-helper-text">Без грошових передплат та прив'язки картки.</span>
               </div>
               <div className="action-group">
-                <Button variant="outline" className="full-width">Запис на тест-драйв</Button>
+                <Button variant="outline" className="full-width" onClick={() => navigate(`/test-drive?carId=${car.id}`)}>Запис на тест-драйв</Button>
                 <span className="action-helper-text">Оберіть зручну дату та вільний часовий слот у нашому календарі.</span>
               </div>
             </div>

@@ -17,7 +17,9 @@ public record OrderResponse(
         String status,
         String paymentMethod,
         String configurationData,
-        Contact contact
+        Contact contact,
+        String promoCode,
+        BigDecimal discountAmount
 ) {
     public record Contact(String name, String phone, String email) {}
 }

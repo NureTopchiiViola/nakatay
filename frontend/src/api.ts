@@ -506,3 +506,155 @@ export async function updateOrderStatus(orderId: number, status: OrderStatus): P
   }
   return data;
 }
+
+export type ReviewSourceType = 'ORDER' | 'TEST_DRIVE';
+
+export interface CarReviewItem {
+  id: number;
+  rating: number;
+  comment: string;
+  createdAt: string;
+  sourceType?: ReviewSourceType | null;
+  authorName?: string | null;
+}
+
+export interface CreateReviewPayload {
+  carModelId: number;
+  orderId?: number | null;
+  testDriveId?: number | null;
+  rating: number;
+  comment: string;
+}
+
+export interface UserTestDriveItem {
+  id: number;
+  carTrimId: number;
+  scheduledAt: string;
+  status: string;
+  contactName: string;
+  contactPhone: string;
+  createdAt: string;
+}
+
+export async function fetchCarReviews(
+  carId: number,
+  signal?: AbortSignal,
+): Promise<CarReviewItem[]> {
+  const response = await fetch(`${API_BASE_URL}/api/cars/${carId}/reviews`, {
+    signal,
+    headers: { Accept: 'application/json' },
+  });
+
+  if (!response.ok) {
+    throw new Error(`Failed to fetch reviews: ${response.status}`);
+  }
+
+  const data: unknown = await response.json();
+  if (!Array.isArray(data)) {
+    throw new Error('Reviews endpoint returned an invalid response.');
+  }
+
+  return data.map((item) => {
+    const raw = (item ?? {}) as Record<string, unknown>;
+    const rawSource = typeof raw.sourceType === 'string' ? raw.sourceType.toUpperCase() : null;
+    const sourceType: ReviewSourceType | null =
+      rawSource === 'ORDER' || rawSource === 'TEST_DRIVE' ? rawSource : null;
+
+    return {
+      id: Number(raw.id ?? 0),
+      rating: Number(raw.rating ?? 0),
+      comment: typeof raw.comment === 'string' ? raw.comment : '',
+      createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : '',
+      sourceType,
+      authorName: typeof raw.authorName === 'string' && raw.authorName.trim()
+        ? raw.authorName.trim()
+        : null,
+    };
+  });
+}
+
+export async function createCarReview(payload: CreateReviewPayload): Promise<CarReviewItem> {
+  const response = await fetch(`${API_BASE_URL}/api/reviews`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${getAccessToken()}`,
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      carModelId: payload.carModelId,
+      orderId: payload.orderId ?? null,
+      testDriveId: payload.testDriveId ?? null,
+      rating: payload.rating,
+      comment: payload.comment,
+    }),
+  });
+
+  if (response.status === 401 || response.status === 403) {
+    throw new Error('Unauthorized');
+  }
+
+  if (!response.ok) {
+    let message = `Failed to create review: ${response.status}`;
+    try {
+      const errBody = await response.json() as Record<string, unknown>;
+      if (typeof errBody.message === 'string' && errBody.message.trim()) {
+        message = errBody.message;
+      }
+    } catch {
+      // игнорируем ошибку парсинга тела ошибки
+    }
+    throw new Error(message);
+  }
+
+  const raw = await response.json() as Record<string, unknown>;
+  const inferredSource: ReviewSourceType | null =
+    payload.orderId ? 'ORDER' : payload.testDriveId ? 'TEST_DRIVE' : null;
+  const rawSource = typeof raw.sourceType === 'string' ? raw.sourceType.toUpperCase() : null;
+  const sourceType: ReviewSourceType | null =
+    rawSource === 'ORDER' || rawSource === 'TEST_DRIVE' ? rawSource : inferredSource;
+
+  return {
+    id: Number(raw.id ?? Date.now()),
+    rating: Number(raw.rating ?? payload.rating),
+    comment: typeof raw.comment === 'string' ? raw.comment : payload.comment,
+    createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : new Date().toISOString(),
+    sourceType,
+    authorName: typeof raw.authorName === 'string' ? raw.authorName : null,
+  };
+}
+
+export async function fetchUserTestDrives(signal?: AbortSignal): Promise<UserTestDriveItem[]> {
+  const response = await fetch(`${API_BASE_URL}/api/test-drives`, {
+    signal,
+    headers: {
+      Authorization: `Bearer ${getAccessToken()}`,
+      Accept: 'application/json',
+    },
+  });
+
+  if (response.status === 401 || response.status === 403) {
+    throw new Error('Unauthorized');
+  }
+  if (!response.ok) {
+    throw new Error(`Failed to fetch test drives: ${response.status}`);
+  }
+
+  const data: unknown = await response.json();
+  if (!Array.isArray(data)) {
+    return [];
+  }
+
+  return data.map((item) => {
+    const raw = (item ?? {}) as Record<string, unknown>;
+    return {
+      id: Number(raw.id ?? 0),
+      carTrimId: Number(raw.carTrimId ?? 0),
+      scheduledAt: typeof raw.scheduledAt === 'string' ? raw.scheduledAt : '',
+      status: typeof raw.status === 'string' ? raw.status : '',
+      contactName: typeof raw.contactName === 'string' ? raw.contactName : '',
+      contactPhone: typeof raw.contactPhone === 'string' ? raw.contactPhone : '',
+      createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : '',
+    };
+  });
+}

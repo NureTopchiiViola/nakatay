@@ -156,11 +156,28 @@ public class ReviewService {
     }
 
     private ReviewResponse toResponse(Review review) {
+        String sourceType = null;
+        if (review.getOrder() != null) {
+            sourceType = "ORDER";
+        } else if (review.getTestDrive() != null) {
+            sourceType = "TEST_DRIVE";
+        }
+
+        String authorName = null;
+        if (review.getUser() != null) {
+            String first = review.getUser().getFirstName();
+            String last = review.getUser().getLastName();
+            String full = ((first == null ? "" : first) + " " + (last == null ? "" : last)).trim();
+            authorName = full.isEmpty() ? review.getUser().getEmail() : full;
+        }
+
         return new ReviewResponse(
                 review.getId(),
                 review.getRating(),
                 review.getComment(),
-                review.getCreatedAt()
+                review.getCreatedAt(),
+                sourceType,
+                authorName
         );
     }
 

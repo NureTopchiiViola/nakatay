@@ -15,6 +15,7 @@ import {
 import balanceCheckIcon from '../../assets/BalanceCheck.svg';
 import { API_BASE_URL, getCarImageUrls } from '../../api';
 import { Button } from '../../components/ui/Button';
+import { CarReviewsSection } from '../../components/reviews/CarReviewsSection';
 import type { CarDetailsData } from '../../types/Car';
 import './CarDetails.css';
 import { useCarComparison } from '../../context/useCarComparison';
@@ -235,6 +236,12 @@ export function CarDetails() {
               )}
             </div>
           </div>
+
+          <CarReviewsSection
+            carTrimId={car.id}
+            carModelId={car.carModelId}
+            carTitle={`${car.brand} ${car.modelName} ${car.trimName}`}
+          />
         </section>
 
         <aside className="car-purchase-section">

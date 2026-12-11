@@ -506,3 +506,54 @@ export async function updateOrderStatus(orderId: number, status: OrderStatus): P
   }
   return data;
 }
+
+export type PromoDiscountType = 'PERCENTAGE' | 'FIXED';
+
+export interface PromoCodeItem {
+  id: number;
+  code: string;
+  discountType: PromoDiscountType;
+  discountValue: number;
+  usageLimit: number | null;
+  usedCount: number;
+  expiresAt: string | null;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export async function fetchPromoCodes(signal?: AbortSignal): Promise<PromoCodeItem[]> {
+  const response = await fetch(`${API_BASE_URL}/api/promo-codes`, {
+    signal,
+    headers: {
+      Authorization: `Bearer ${getAccessToken()}`,
+      Accept: 'application/json',
+    },
+  });
+
+  if (response.status === 401 || response.status === 403) {
+    throw new Error('Unauthorized');
+  }
+  if (!response.ok) {
+    throw new Error(`Promo codes request failed: ${response.status}`);
+  }
+
+  const data: unknown = await response.json();
+  if (!Array.isArray(data) || !data.every(isPromoCodeItem)) {
+    throw new Error('The promo codes endpoint returned an invalid response.');
+  }
+  return data;
+}
+
+function isPromoCodeItem(value: unknown): value is PromoCodeItem {
+  if (!value || typeof value !== 'object') return false;
+  const item = value as Record<string, unknown>;
+  return Number.isSafeInteger(item.id)
+    && typeof item.code === 'string'
+    && (item.discountType === 'PERCENTAGE' || item.discountType === 'FIXED')
+    && typeof item.discountValue === 'number'
+    && (typeof item.usageLimit === 'number' || item.usageLimit === null)
+    && typeof item.usedCount === 'number'
+    && (typeof item.expiresAt === 'string' || item.expiresAt === null)
+    && typeof item.isActive === 'boolean'
+    && typeof item.createdAt === 'string';
+}

@@ -11,8 +11,8 @@ import {
   configurationToSearch,
   formatMoney,
 } from '../Configurator/configuration';
-import { fetchOrders, updateOrderStatus, getCarImageUrl } from '../../api';
-import type { CustomerOrder, OrderStatus } from '../../api';
+import { fetchOrders, fetchPromoCodes, getCarImageUrl, updateOrderStatus } from '../../api';
+import type { CustomerOrder, OrderStatus, PromoCodeItem } from '../../api';
 import './Applications.css';
 
 const STATUS_LABELS: Record<OrderStatus, string> = {
@@ -23,18 +23,54 @@ const STATUS_LABELS: Record<OrderStatus, string> = {
 };
 
 type SortOrder = 'newest' | 'oldest';
+type AdminTab = 'applications' | 'promo-codes';
 
 const SORT_OPTIONS: { value: SortOrder; label: string }[] = [
   { value: 'newest', label: 'Спочатку нові' },
   { value: 'oldest', label: 'Спочатку старі' },
 ];
 
-function formatDate(value: string): string {
+function formatDate(value: string, variant: 'long' | 'dots' = 'long'): string {
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return '—';
+  if (variant === 'dots') {
+    const day = String(parsed.getDate()).padStart(2, '0');
+    const month = String(parsed.getMonth() + 1).padStart(2, '0');
+    const year = parsed.getFullYear();
+    return `${day}.${month}.${year}`;
+  }
   return new Intl.DateTimeFormat('uk-UA', {
     day: 'numeric',
     month: 'long',
     year: 'numeric',
-  }).format(new Date(value));
+  }).format(parsed);
+}
+
+function formatDiscountType(type: PromoCodeItem['discountType']): string {
+  return type === 'PERCENTAGE' ? 'Відсоток' : 'Фіксована сума';
+}
+
+function formatDiscountValue(promo: PromoCodeItem): string {
+  if (promo.discountType === 'PERCENTAGE') {
+    return `${promo.discountValue}%`;
+  }
+  return formatMoney(promo.discountValue);
+}
+
+function getPromoStatusLabel(promo: PromoCodeItem): { label: string; className: string } {
+  const isExpired = promo.expiresAt ? new Date(promo.expiresAt).getTime() <= Date.now() : false;
+  const isLimitReached = promo.usageLimit !== null && promo.usedCount >= promo.usageLimit;
+
+  if (!promo.isActive) {
+    return { label: 'Неактивний', className: 'promo-status-inactive' };
+  }
+  if (isExpired) {
+    return { label: 'Термін дії сплив', className: 'promo-status-inactive' };
+  }
+  if (isLimitReached) {
+    return { label: 'Ліміт вичерпано', className: 'promo-status-inactive' };
+  }
+  return { label: 'Активний', className: 'promo-status-active' };
 }
 
 function getVehicleLink(application: CustomerOrder): string {
@@ -74,6 +110,11 @@ export function Applications({ headingLevel = 1 }: { headingLevel?: 1 | 2 } = {}
   const isAdmin = localStorage.getItem('userRole')?.toUpperCase() === 'ADMIN';
   const Heading = headingLevel === 1 ? 'h1' : 'h2';
   const [sortOrder, setSortOrder] = useState<SortOrder>('newest');
+  const [activeTab, setActiveTab] = useState<AdminTab>('applications');
+
+  const [promoCodes, setPromoCodes] = useState<PromoCodeItem[]>([]);
+  const [isLoadingPromos, setIsLoadingPromos] = useState(false);
+  const [promoError, setPromoError] = useState('');
 
   const sortedApplications = useMemo(() => {
     const direction = sortOrder === 'newest' ? -1 : 1;
@@ -102,6 +143,30 @@ export function Applications({ headingLevel = 1 }: { headingLevel?: 1 | 2 } = {}
     return () => controller.abort();
   }, []);
 
+  useEffect(() => {
+    if (!isAdmin || activeTab !== 'promo-codes') return;
+    const controller = new AbortController();
+    setIsLoadingPromos(true);
+    setPromoError('');
+
+    fetchPromoCodes(controller.signal)
+      .then(setPromoCodes)
+      .catch(loadError => {
+        if (controller.signal.aborted) return;
+        console.error('Не вдалося завантажити промокоди:', loadError);
+        setPromoError(
+          loadError instanceof Error && loadError.message === 'Unauthorized'
+            ? 'Недостатньо прав для перегляду промокодів.'
+            : 'Не вдалося завантажити промокоди. Спробуйте пізніше.',
+        );
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setIsLoadingPromos(false);
+      });
+
+    return () => controller.abort();
+  }, [isAdmin, activeTab]);
+
   const handleStatusChange = async (orderId: number, newStatus: OrderStatus) => {
     try {
       setUpdatingId(orderId);
@@ -118,157 +183,240 @@ export function Applications({ headingLevel = 1 }: { headingLevel?: 1 | 2 } = {}
   return (
     <section className="applications-page">
       <header className="applications-heading">
-        <Heading>{isAdmin ? 'Усі заявки клієнтів' : 'Історія та статус заявок'}</Heading>
-        <p>{isAdmin
-          ? 'Переглядайте заявки клієнтів, їхні контактні дані та керуйте статусами.'
-          : 'Тут ви можете переглянути статус ваших замовлень та запитів на покупку.'}</p>
+        <Heading>
+          {isAdmin
+            ? activeTab === 'promo-codes'
+              ? 'Промокоди'
+              : 'Усі заявки клієнтів'
+            : 'Історія та статус заявок'}
+        </Heading>
+        <p>
+          {isAdmin
+            ? activeTab === 'promo-codes'
+              ? 'Перегляд списку промокодів, параметрів знижок, лімітів використання та статусів.'
+              : 'Переглядайте заявки клієнтів, їхні контактні дані та керуйте статусами.'
+            : 'Тут ви можете переглянути статус ваших замовлень та запитів на покупку.'}
+        </p>
       </header>
 
-      {createdApplicationId && (
-        <p className="application-success" role="status">
-          Заявку №{createdApplicationId} створено. Ми зв’яжемося з вами для уточнення деталей.
-        </p>
+      {isAdmin && (
+        <div className="admin-tabs" role="tablist" aria-label="Розділи панелі керування">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'applications'}
+            className={`admin-tab ${activeTab === 'applications' ? 'is-active' : ''}`}
+            onClick={() => setActiveTab('applications')}
+          >
+            Заявки
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'promo-codes'}
+            className={`admin-tab ${activeTab === 'promo-codes' ? 'is-active' : ''}`}
+            onClick={() => setActiveTab('promo-codes')}
+          >
+            Промокоди
+          </button>
+        </div>
       )}
 
-      {isLoading ? (
-        <p className="applications-empty" role="status">Завантажуємо заявки…</p>
-      ) : error ? (
-        <p className="applications-error" role="alert">{error}</p>
-      ) : applications.length > 0 ? (
-          <>
-            <div className="applications-toolbar">
-              <label className="applications-sort">
-                <span>Сортувати</span>
-                <select
-                  value={sortOrder}
-                  onChange={event => setSortOrder(event.target.value as SortOrder)}
-                >
-                  {SORT_OPTIONS.map(option => (
-                    <option key={option.value} value={option.value}>{option.label}</option>
-                  ))}
-                </select>
-              </label>
-            </div>
-
-            {isAdmin ? (
-              <div className="applications-table-wrapper">
-                <table className="applications-table">
-                  <thead>
-                    <tr>
-                      <th>ID / Дата</th>
-                      <th>Автомобіль</th>
-                      <th>Клієнт</th>
-                      <th>Сума</th>
-                      <th>Статус</th>
-                      <th>Дії</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {sortedApplications.map(app => {
-                      const imageUrl = getCarImageUrl(app.imageUrl);
-                      return (
-                        <tr key={app.id}>
-                          <td>
-                            <strong>№{app.id}</strong>
-                            <span className="table-date">{formatDate(app.createdAt)}</span>
-                          </td>
-                          <td>
-                            <div className="table-car-cell">
-                              <div className="table-car-thumb">
-                                {imageUrl ? <img src={imageUrl} alt={app.vehicleName} /> : <MdDirectionsCarFilled />}
-                              </div>
-                              <div>
-                                <span className="table-car-title">{app.vehicleName}</span>
-                                <span className="table-car-sub">{app.year ?? ''} {app.color ? `· ${app.color}` : ''}</span>
-                              </div>
-                            </div>
-                          </td>
-                          <td>
-                            <div className="table-contact">
-                              <strong>{app.contact.name || 'Клієнт'}</strong>
-                              <span>{app.contact.phone || '-'}</span>
-                              <span>{app.contact.email || '-'}</span>
-                            </div>
-                          </td>
-                          <td>
-                            <strong>{formatMoney(app.totalPrice)}</strong>
-                          </td>
-                          <td>
-                            <select
-                              className={`status-select status-${app.status}`}
-                              value={app.status}
-                              disabled={updatingId === app.id}
-                              onChange={e => void handleStatusChange(app.id, e.target.value as OrderStatus)}
-                            >
-                              <option value="new">Нова</option>
-                              <option value="in_progress">В обробці</option>
-                              <option value="completed">Завершена</option>
-                              <option value="cancelled">Скасована</option>
-                            </select>
-                          </td>
-                          <td>
-                            <Link to={getVehicleLink(app)} className="table-link">
-                              Переглянути
-                            </Link>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <section className="applications-list" aria-label="Ваші заявки">
-                {sortedApplications.map(application => {
-                  const imageUrl = getCarImageUrl(application.imageUrl);
+      {isAdmin && activeTab === 'promo-codes' ? (
+        isLoadingPromos ? (
+          <p className="applications-empty" role="status">Завантажуємо промокоди…</p>
+        ) : promoError ? (
+          <p className="applications-error" role="alert">{promoError}</p>
+        ) : promoCodes.length > 0 ? (
+          <div className="applications-table-wrapper">
+            <table className="applications-table promo-codes-table">
+              <thead>
+                <tr>
+                  <th>Код</th>
+                  <th>Тип знижки</th>
+                  <th>Розмір</th>
+                  <th>Ліміт</th>
+                  <th>Фактично використано</th>
+                  <th>Дата створення</th>
+                  <th>Поточний статус</th>
+                </tr>
+              </thead>
+              <tbody>
+                {promoCodes.map(promo => {
+                  const status = getPromoStatusLabel(promo);
                   return (
-                    <article className="application-card" key={application.id}>
-                      <div className="application-image">
-                        {imageUrl
-                          ? <img src={imageUrl} alt={application.vehicleName} />
-                          : <MdDirectionsCarFilled aria-hidden="true" />}
-                      </div>
-
-                      <div className="application-info">
-                        <h2>{application.vehicleName}</h2>
-                        <p>{application.year ?? 'Комплектація'}{application.color ? ` · Колір: ${application.color}` : ''}</p>
-                        {application.selectedOptions.length > 0 && (
-                          <p className="application-options">{application.selectedOptions.join(' · ')}</p>
-                        )}
-                      </div>
-
-                      <div className="application-right-group">
-                        <div className="application-meta">
-                          <span className="application-number-label">Заявка №{application.id}</span>
-                          <span className="application-date-label">від {formatDate(application.createdAt)}</span>
-                          <span className={`application-status application-status-${application.status}`}>
-                            {STATUS_LABELS[application.status]}
-                          </span>
-                        </div>
-
-                        <div className="application-price">
-                          <strong>{formatMoney(application.totalPrice)}</strong>
-                          <Link to={getVehicleLink(application)}>
-                            Переглянути деталі
-                          </Link>
-                        </div>
-                      </div>
-                    </article>
+                    <tr key={promo.id}>
+                      <td><strong>{promo.code}</strong></td>
+                      <td>{formatDiscountType(promo.discountType)}</td>
+                      <td><strong>{formatDiscountValue(promo)}</strong></td>
+                      <td>{promo.usageLimit ?? 'Без ліміту'}</td>
+                      <td>{promo.usedCount}</td>
+                      <td>{formatDate(promo.createdAt, 'dots')}</td>
+                      <td>
+                        <span className={`promo-status-badge ${status.className}`}>
+                          {status.label}
+                        </span>
+                      </td>
+                    </tr>
                   );
                 })}
-              </section>
-            )}
-          </>
+              </tbody>
+            </table>
+          </div>
         ) : (
-        <section className="applications-empty">
-          <h2>{isAdmin ? 'Заявок поки немає' : 'Поки що заявок немає'}</h2>
-          {!isAdmin && (
-            <>
-              <p>Оберіть автомобіль і залиште заявку - вона з’явиться тут.</p>
-              <Link to="/">Перейти до каталогу</Link>
-            </>
+          <section className="applications-empty">
+            <h2>Промокодів поки немає</h2>
+          </section>
+        )
+      ) : (
+        <>
+          {createdApplicationId && (
+            <p className="application-success" role="status">
+              Заявку №{createdApplicationId} створено. Ми зв’яжемося з вами для уточнення деталей.
+            </p>
           )}
-        </section>
+
+          {isLoading ? (
+            <p className="applications-empty" role="status">Завантажуємо заявки…</p>
+          ) : error ? (
+            <p className="applications-error" role="alert">{error}</p>
+          ) : applications.length > 0 ? (
+            <>
+              <div className="applications-toolbar">
+                <label className="applications-sort">
+                  <span>Сортувати</span>
+                  <select
+                    value={sortOrder}
+                    onChange={event => setSortOrder(event.target.value as SortOrder)}
+                  >
+                    {SORT_OPTIONS.map(option => (
+                      <option key={option.value} value={option.value}>{option.label}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              {isAdmin ? (
+                <div className="applications-table-wrapper">
+                  <table className="applications-table">
+                    <thead>
+                      <tr>
+                        <th>ID / Дата</th>
+                        <th>Автомобіль</th>
+                        <th>Клієнт</th>
+                        <th>Сума</th>
+                        <th>Статус</th>
+                        <th>Дії</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {sortedApplications.map(app => {
+                        const imageUrl = getCarImageUrl(app.imageUrl);
+                        return (
+                          <tr key={app.id}>
+                            <td>
+                              <strong>№{app.id}</strong>
+                              <span className="table-date">{formatDate(app.createdAt)}</span>
+                            </td>
+                            <td>
+                              <div className="table-car-cell">
+                                <div className="table-car-thumb">
+                                  {imageUrl ? <img src={imageUrl} alt={app.vehicleName} /> : <MdDirectionsCarFilled />}
+                                </div>
+                                <div>
+                                  <span className="table-car-title">{app.vehicleName}</span>
+                                  <span className="table-car-sub">{app.year ?? ''} {app.color ? `· ${app.color}` : ''}</span>
+                                </div>
+                              </div>
+                            </td>
+                            <td>
+                              <div className="table-contact">
+                                <strong>{app.contact.name || 'Клієнт'}</strong>
+                                <span>{app.contact.phone || '-'}</span>
+                                <span>{app.contact.email || '-'}</span>
+                              </div>
+                            </td>
+                            <td>
+                              <strong>{formatMoney(app.totalPrice)}</strong>
+                            </td>
+                            <td>
+                              <select
+                                className={`status-select status-${app.status}`}
+                                value={app.status}
+                                disabled={updatingId === app.id}
+                                onChange={e => void handleStatusChange(app.id, e.target.value as OrderStatus)}
+                              >
+                                <option value="new">Нова</option>
+                                <option value="in_progress">В обробці</option>
+                                <option value="completed">Завершена</option>
+                                <option value="cancelled">Скасована</option>
+                              </select>
+                            </td>
+                            <td>
+                              <Link to={getVehicleLink(app)} className="table-link">
+                                Переглянути
+                              </Link>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <section className="applications-list" aria-label="Ваші заявки">
+                  {sortedApplications.map(application => {
+                    const imageUrl = getCarImageUrl(application.imageUrl);
+                    return (
+                      <article className="application-card" key={application.id}>
+                        <div className="application-image">
+                          {imageUrl
+                            ? <img src={imageUrl} alt={application.vehicleName} />
+                            : <MdDirectionsCarFilled aria-hidden="true" />}
+                        </div>
+
+                        <div className="application-info">
+                          <h2>{application.vehicleName}</h2>
+                          <p>{application.year ?? 'Комплектація'}{application.color ? ` · Колір: ${application.color}` : ''}</p>
+                          {application.selectedOptions.length > 0 && (
+                            <p className="application-options">{application.selectedOptions.join(' · ')}</p>
+                          )}
+                        </div>
+
+                        <div className="application-right-group">
+                          <div className="application-meta">
+                            <span className="application-number-label">Заявка №{application.id}</span>
+                            <span className="application-date-label">від {formatDate(application.createdAt)}</span>
+                            <span className={`application-status application-status-${application.status}`}>
+                              {STATUS_LABELS[application.status]}
+                            </span>
+                          </div>
+
+                          <div className="application-price">
+                            <strong>{formatMoney(application.totalPrice)}</strong>
+                            <Link to={getVehicleLink(application)}>
+                              Переглянути деталі
+                            </Link>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </section>
+              )}
+            </>
+          ) : (
+            <section className="applications-empty">
+              <h2>{isAdmin ? 'Заявок поки немає' : 'Поки що заявок немає'}</h2>
+              {!isAdmin && (
+                <>
+                  <p>Оберіть автомобіль і залиште заявку - вона з’явиться тут.</p>
+                  <Link to="/">Перейти до каталогу</Link>
+                </>
+              )}
+            </section>
+          )}
+        </>
       )}
     </section>
   );

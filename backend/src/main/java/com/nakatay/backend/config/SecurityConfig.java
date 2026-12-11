@@ -49,11 +49,15 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/configurator/share/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/configurator/custom-builds/share").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/configurator/custom-builds/share/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/promo-codes/validate").permitAll()
                         .requestMatchers("/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         .requestMatchers("/error").permitAll()
 
                         // admin
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/promo-codes").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/promo-codes").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.PATCH, "/api/promo-codes/*/status").hasRole("ADMIN")
 
                         // other if authenticated
                         .anyRequest().authenticated()

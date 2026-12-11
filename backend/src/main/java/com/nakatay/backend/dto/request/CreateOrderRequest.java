@@ -16,5 +16,6 @@ public record CreateOrderRequest(
         String contactPhone,
         String contactEmail,
         String configurationData,
-        List<Long> selectedOptionIds
+        List<Long> selectedOptionIds,
+        String promoCode
 ) {}

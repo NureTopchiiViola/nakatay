@@ -8,15 +8,16 @@ import com.nakatay.backend.dto.request.CreateOrderRequest;
 import com.nakatay.backend.dto.response.OrderResponse;
 import com.nakatay.backend.models.CarTrim;
 import com.nakatay.backend.models.CustomerOrder;
+import com.nakatay.backend.models.PromoCode;
 import com.nakatay.backend.models.Role;
 import com.nakatay.backend.models.User;
 import com.nakatay.backend.repositories.CarTrimRepository;
 import com.nakatay.backend.repositories.OrderRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
-import org.springframework.http.HttpStatus;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -34,6 +35,7 @@ public class OrderService {
     private final CarTrimRepository carTrimRepository;
     private final ObjectMapper objectMapper;
     private final ConfigurationPricing pricing;
+    private final PromoCodeService promoCodeService;
 
     @Transactional
     public OrderResponse createOrder(User user, CreateOrderRequest request) {
@@ -73,6 +75,16 @@ public class OrderService {
             throw new IllegalArgumentException("Назва автомобіля обов'язкова");
         }
 
+        BigDecimal discountAmount = BigDecimal.ZERO;
+        PromoCode appliedPromo = null;
+
+        if (request.promoCode() != null && !request.promoCode().isBlank()) {
+            var applied = promoCodeService.applyAndConsumePromoCode(request.promoCode(), totalPrice);
+            appliedPromo = applied.promoCode();
+            discountAmount = applied.discountAmount();
+            totalPrice = totalPrice.subtract(discountAmount);
+        }
+
         CustomerOrder order = new CustomerOrder();
         order.setUser(user);
         order.setCarTrim(carTrim);
@@ -82,6 +94,8 @@ public class OrderService {
         order.setColor(color);
         order.setSelectedOptions(writeSelectedOptions(selectedOptions));
         order.setConfigurationData(configurationData);
+        order.setPromoCode(appliedPromo);
+        order.setDiscountAmount(discountAmount);
         order.setTotalPrice(totalPrice);
         order.setStatus("NEW");
         order.setPaymentMethod(request.paymentMethod().trim().toLowerCase(Locale.ROOT));
@@ -179,7 +193,9 @@ public class OrderService {
                         order.getContactName(),
                         order.getContactPhone(),
                         order.getContactEmail()
-                )
+                ),
+                order.getPromoCode() == null ? null : order.getPromoCode().getCode(),
+                order.getDiscountAmount()
         );
     }
 

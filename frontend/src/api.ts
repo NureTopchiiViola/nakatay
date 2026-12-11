@@ -506,3 +506,78 @@ export async function updateOrderStatus(orderId: number, status: OrderStatus): P
   }
   return data;
 }
+
+export interface ValidatePromoCodeResponse {
+  valid?: boolean;
+  message?: string;
+  discountAmount?: number;
+  discountPercent?: number;
+  finalPrice?: number;
+  totalPrice?: number;
+}
+
+export async function validatePromoCode(
+  code: string,
+  orderAmount: number,
+  signal?: AbortSignal,
+): Promise<ValidatePromoCodeResponse> {
+  const normalizedCode = code.trim();
+  if (!normalizedCode) {
+    throw new Error('Введіть промокод.');
+  }
+
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    'Content-Type': 'application/json',
+  };
+  const token = localStorage.getItem('accessToken');
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const response = await fetch(`${API_BASE_URL}/api/promo-codes/validate`, {
+    method: 'POST',
+    signal,
+    headers,
+    body: JSON.stringify({
+      code: normalizedCode,
+      amount: orderAmount,
+      totalPrice: orderAmount,
+    }),
+  });
+
+  let payload: unknown = null;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+
+  const data = payload && typeof payload === 'object'
+    ? (payload as Record<string, unknown>)
+    : null;
+
+  const backendMessage =
+    typeof data?.message === 'string' && data.message.trim()
+      ? data.message.trim()
+      : typeof data?.error === 'string' && data.error.trim()
+        ? data.error.trim()
+        : '';
+
+  if (!response.ok) {
+    throw new Error(backendMessage || 'Недійсний промокод або помилка перевірки.');
+  }
+
+  if (data && data.valid === false) {
+    throw new Error(backendMessage || 'Промокод недійсний або термін його дії минув.');
+  }
+
+  return {
+    valid: typeof data?.valid === 'boolean' ? data.valid : true,
+    message: backendMessage || undefined,
+    discountAmount: typeof data?.discountAmount === 'number' ? data.discountAmount : undefined,
+    discountPercent: typeof data?.discountPercent === 'number' ? data.discountPercent : undefined,
+    finalPrice: typeof data?.finalPrice === 'number' ? data.finalPrice : undefined,
+    totalPrice: typeof data?.totalPrice === 'number' ? data.totalPrice : undefined,
+  };
+}

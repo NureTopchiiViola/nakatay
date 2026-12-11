@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { API_BASE_URL, createOrder, getCarImageUrls } from '../../api';
+import { API_BASE_URL, createOrder, getCarImageUrls, validatePromoCode } from '../../api';
 import type { OrderPaymentMethod } from '../../api';
 import { getUserProfile } from '../../auth/userProfile';
 import type { UserProfile } from '../../auth/userProfile';
@@ -70,6 +70,9 @@ function CheckoutPage() {
   const [contact, setContact] = useState<UserProfile>(readProfile);
   const [errors, setErrors] = useState<Partial<Record<ContactField, string>>>({});
   const [paymentMethod, setPaymentMethod] = useState<OrderPaymentMethod>('cash');
+  const [promoCode, setPromoCode] = useState('');
+  const [promoError, setPromoError] = useState('');
+  const [isCheckingPromo, setIsCheckingPromo] = useState(false);
   const [hasAcceptedTerms, setHasAcceptedTerms] = useState(false);
   const [consentError, setConsentError] = useState(false);
   const [submitMessage, setSubmitMessage] = useState('');
@@ -128,6 +131,22 @@ function CheckoutPage() {
     setContact(current => ({ ...current, [field]: value }));
     setErrors(current => ({ ...current, [field]: '' }));
     setSubmitMessage('');
+  }
+
+  async function handleApplyPromoCode() {
+    if (isCheckingPromo) return;
+    setPromoError('');
+    setIsCheckingPromo(true);
+    try {
+      await validatePromoCode(promoCode, total);
+    } catch (error) {
+      const message = error instanceof Error && error.message
+        ? error.message
+        : 'Недійсний промокод. Сума замовлення залишилася без змін.';
+      setPromoError(message);
+    } finally {
+      setIsCheckingPromo(false);
+    }
   }
 
   async function submitApplication(event: FormEvent<HTMLFormElement>) {
@@ -213,6 +232,44 @@ function CheckoutPage() {
                   {errors[field] && <span className="checkout-error" id={`checkout-${field}-error`}>{errors[field]}</span>}
                 </div>
               ))}
+
+              <div className="checkout-field checkout-promo">
+                <label htmlFor="checkout-promo-code">Промокод</label>
+                <div className="checkout-promo-row">
+                  <input
+                    id="checkout-promo-code"
+                    name="promoCode"
+                    type="text"
+                    placeholder="Введіть промокод"
+                    value={promoCode}
+                    aria-invalid={Boolean(promoError)}
+                    aria-describedby={promoError ? 'checkout-promo-error' : undefined}
+                    onChange={event => {
+                      setPromoCode(event.target.value);
+                      if (promoError) setPromoError('');
+                    }}
+                    onKeyDown={event => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault();
+                        void handleApplyPromoCode();
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="checkout-promo-apply"
+                    disabled={isCheckingPromo || !ready}
+                    onClick={() => void handleApplyPromoCode()}
+                  >
+                    {isCheckingPromo ? 'Перевірка…' : 'Застосувати'}
+                  </button>
+                </div>
+                {promoError && (
+                  <span className="checkout-promo-error" id="checkout-promo-error" role="alert" aria-live="polite">
+                    {promoError}
+                  </span>
+                )}
+              </div>
             </section>
 
             <fieldset className="checkout-payment">

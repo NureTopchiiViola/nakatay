@@ -6,6 +6,8 @@ public record ReviewResponse(
         Long id,
         Integer rating,
         String comment,
-        OffsetDateTime createdAt
+        OffsetDateTime createdAt,
+        String sourceType,
+        String authorName
 ) {
 }

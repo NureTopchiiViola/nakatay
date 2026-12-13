@@ -252,6 +252,24 @@
   letter-spacing: 0.05em;
 }
 
+.promo-codes-table th {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--color-text-secondary);
+  background-color: rgba(0, 0, 0, 0.28);
+}
+
+.promo-codes-table td {
+  color: var(--color-text-secondary);
+}
+
+.promo-codes-table td strong {
+  color: var(--color-text-primary);
+  font-weight: 500;
+}
+
 .table-date {
   display: block;
   font-size: 0.75rem;
@@ -332,4 +350,50 @@
 
 .table-link:hover {
   color: #fff;
+}
+
+.admin-tabs {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 1.5rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.admin-tab {
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 500;
+  padding: 0.65rem 1.1rem;
+  transition: color 150ms ease, border-color 150ms ease;
+}
+
+.admin-tab:hover {
+  color: var(--color-text-primary);
+}
+
+.admin-tab.is-active {
+  border-bottom-color: var(--color-text-primary);
+  color: #fff;
+}
+
+.promo-status-badge {
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  display: inline-block;
+  font-size: 0.75rem;
+  padding: 0.2rem 0.6rem;
+  white-space: nowrap;
+}
+
+.promo-status-active {
+  color: #9ac9a7;
+}
+
+.promo-status-inactive {
+  color: #b5b0a8;
 }

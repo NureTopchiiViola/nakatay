@@ -15,6 +15,7 @@ import { Favorites } from './pages/Favorites/Favorites';
 import { FavoritesProvider } from './context/FavoritesContext';
 import { AuthModalProvider } from './context/AuthModalProvider';
 import { Applications } from './pages/Applications/Applications';
+import { TestDrive } from './pages/TestDrive/TestDrive';
 
 export default function App() {
   return (
@@ -57,6 +58,20 @@ export default function App() {
                       <ProtectedRoute requiredRole="ADMIN">
                         <Applications />
                       </ProtectedRoute>
+                    } 
+                  />
+
+                  <Route 
+                    path="/test-drive" 
+                    element={
+                      <TestDrive />
+                    } 
+                  />
+
+                  <Route 
+                    path="/test-drive/:id" 
+                    element={
+                      <TestDrive />
                     } 
                   />
 

@@ -27,6 +27,7 @@ public class CarServiceImpl implements CarService{
 
         return new CarTrimDto(
                 trim.getId(),
+                trim.getCarModel().getId(),
                 trim.getCarModel().getBrand(),
                 trim.getCarModel().getModelName(),
                 trim.getTrimName(),

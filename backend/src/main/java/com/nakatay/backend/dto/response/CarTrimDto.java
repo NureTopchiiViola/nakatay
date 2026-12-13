@@ -9,6 +9,9 @@ public record CarTrimDto(
         @Schema(description = "Унікальний ідентифікатор комплектації", example = "1")
         Long id,
 
+        @Schema(description = "Унікальний ідентифікатор моделі автомобіля", example = "1")
+        Long carModelId,
+
         @Schema(description = "Марка автомобіля", example = "BMW")
         String brand,
 

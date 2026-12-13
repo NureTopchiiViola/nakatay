@@ -1,5 +1,6 @@
 export interface CarDetailsData {
   id: number;
+  carModelId?: number;
   brand: string;
   modelName: string;
   trimName: string;

@@ -205,3 +205,136 @@
     order: 1; 
   }
 }
+
+.promo-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 1.5rem;
+}
+
+.promo-add-button,
+.promo-submit-button {
+  background: var(--color-text-primary);
+  border: 1px solid var(--color-text-primary);
+  border-radius: 4px;
+  color: var(--color-background);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  padding: 0.55rem 1.1rem;
+  transition: opacity 150ms ease;
+}
+
+.promo-add-button:hover,
+.promo-submit-button:hover {
+  opacity: 0.9;
+}
+
+.promo-submit-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.promo-cancel-button {
+  background: transparent;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 4px;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.85rem;
+  padding: 0.55rem 1.1rem;
+}
+
+.promo-cancel-button:hover {
+  border-color: var(--color-text-primary);
+  color: var(--color-text-primary);
+}
+
+.promo-form-card {
+  background: var(--color-surface);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  margin-top: 1rem;
+  padding: 1.5rem;
+}
+
+.promo-form-card h2 {
+  color: var(--color-text-primary);
+  font-size: 1.1rem;
+  font-weight: 500;
+  margin: 0 0 1.1rem;
+}
+
+.promo-form-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+}
+
+.promo-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.promo-field label {
+  color: var(--color-text-secondary);
+  font-size: 0.8rem;
+}
+
+.promo-field input,
+.promo-field select {
+  background: var(--color-background);
+  border: 1px solid var(--color-border-strong);
+  border-radius: 4px;
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: 0.9rem;
+  height: 2.4rem;
+  padding: 0 0.75rem;
+}
+
+.promo-field input:focus,
+.promo-field select:focus {
+  border-color: var(--color-text-primary);
+  outline: none;
+}
+
+.promo-field-error {
+  color: #e6a18f;
+  font-size: 0.75rem;
+}
+
+.promo-form-actions {
+  display: flex;
+  gap: 0.75rem;
+  justify-content: flex-end;
+  margin-top: 1.25rem;
+}
+
+.promo-deactivate-button {
+  background: transparent;
+  border: 1px solid #e6a18f;
+  border-radius: 4px;
+  color: #e6a18f;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.78rem;
+  padding: 0.3rem 0.65rem;
+  white-space: nowrap;
+}
+
+.promo-deactivate-button:hover:not(:disabled) {
+  background: rgba(230, 161, 143, 0.12);
+}
+
+.promo-deactivate-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.promo-action-muted {
+  color: var(--color-text-secondary);
+  font-size: 0.8rem;
+}

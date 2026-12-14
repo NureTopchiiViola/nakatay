@@ -50,4 +50,11 @@ public interface TestDriveRepository extends JpaRepository<TestDrive, Long> {
             @Param("carTrimId") Long carTrimId,
             @Param("scheduledAt") Instant scheduledAt
     );
+
+    @Query("""
+            SELECT td
+            FROM TestDrive td
+            ORDER BY td.createdAt DESC, td.id DESC
+            """)
+    List<TestDrive> findAllForAdmin();
 }

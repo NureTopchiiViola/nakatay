@@ -752,6 +752,48 @@ export async function fetchUserTestDrives(signal?: AbortSignal): Promise<UserTes
   });
 }
 
+export type TestDriveStatus = 'PENDING' | 'CONFIRMED' | 'COMPLETED' | 'CANCELLED';
+
+export async function updateTestDriveStatus(
+  testDriveId: number,
+  status: TestDriveStatus,
+): Promise<UserTestDriveItem> {
+  const response = await fetch(`${API_BASE_URL}/api/test-drives/${testDriveId}/status`, {
+    method: 'PUT',
+    headers: {
+      Authorization: `Bearer ${getAccessToken()}`,
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ status }),
+  });
+
+  if (response.status === 401 || response.status === 403) {
+    throw new Error('Unauthorized');
+  }
+  if (!response.ok) {
+    let message = `Failed to update test drive status: ${response.status}`;
+    try {
+      const errBody = (await response.json()) as { message?: string; error?: string };
+      if (errBody.message) message = errBody.message;
+      else if (errBody.error) message = errBody.error;
+    } catch {
+    }
+    throw new Error(message);
+  }
+
+  const raw = (await response.json()) as Record<string, unknown>;
+  return {
+    id: Number(raw.id ?? testDriveId),
+    carTrimId: Number(raw.carTrimId ?? 0),
+    scheduledAt: typeof raw.scheduledAt === 'string' ? raw.scheduledAt : '',
+    status: typeof raw.status === 'string' ? raw.status : status,
+    contactName: typeof raw.contactName === 'string' ? raw.contactName : '',
+    contactPhone: typeof raw.contactPhone === 'string' ? raw.contactPhone : '',
+    createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : '',
+  };
+}
+
 export type PromoDiscountType = 'PERCENTAGE' | 'FIXED';
 
 export interface PromoCodeItem {

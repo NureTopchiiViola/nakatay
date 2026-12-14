@@ -36,6 +36,7 @@ public class OrderService {
     private final ObjectMapper objectMapper;
     private final ConfigurationPricing pricing;
     private final PromoCodeService promoCodeService;
+    private final MailService mailService;
 
     @Transactional
     public OrderResponse createOrder(User user, CreateOrderRequest request) {
@@ -127,7 +128,20 @@ public class OrderService {
                 .orElseThrow(() -> new ResourceNotFoundException("Заявку не знайдено"));
 
         order.setStatus(status.trim().toUpperCase(Locale.ROOT));
-        return toResponse(orderRepository.save(order));
+        CustomerOrder saved = orderRepository.save(order);
+
+        String recipientEmail = (saved.getContactEmail() != null && !saved.getContactEmail().isBlank())
+                ? saved.getContactEmail()
+                : (saved.getUser() != null ? saved.getUser().getEmail() : null);
+
+        mailService.sendOrderStatusUpdate(
+                recipientEmail,
+                saved.getId(),
+                saved.getVehicleName(),
+                saved.getStatus()
+        );
+
+        return toResponse(saved);
     }
 
     private void validateRequest(CreateOrderRequest request) {

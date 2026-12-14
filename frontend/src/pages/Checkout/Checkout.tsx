@@ -73,6 +73,11 @@ function CheckoutPage() {
   const [promoCode, setPromoCode] = useState('');
   const [promoError, setPromoError] = useState('');
   const [isCheckingPromo, setIsCheckingPromo] = useState(false);
+  const [appliedPromo, setAppliedPromo] = useState<{
+    code: string;
+    discountAmount: number;
+    finalAmount: number;
+  } | null>(null);
   const [hasAcceptedTerms, setHasAcceptedTerms] = useState(false);
   const [consentError, setConsentError] = useState(false);
   const [submitMessage, setSubmitMessage] = useState('');
@@ -89,7 +94,12 @@ function CheckoutPage() {
   const basePrice = configuredCar?.quote.basePrice ?? car?.price ?? 0;
   const optionsPrice = configuredCar?.quote.optionsCost ?? 0;
   const total = configuredCar?.quote.totalPrice ?? basePrice;
+  const finalTotal = appliedPromo ? appliedPromo.finalAmount : total;
   const ready = isConfiguratorOrder ? Boolean(configuredCar) : Boolean(car);
+
+  useEffect(() => {
+    setAppliedPromo(null);
+  }, [promoCode, total]);
 
   useEffect(() => {
     if (isConfiguratorOrder || !carId) return;
@@ -136,9 +146,24 @@ function CheckoutPage() {
   async function handleApplyPromoCode() {
     if (isCheckingPromo) return;
     setPromoError('');
+    setAppliedPromo(null);
     setIsCheckingPromo(true);
     try {
-      await validatePromoCode(promoCode, total);
+      const result = await validatePromoCode(promoCode, total);
+      const discountAmount =
+        typeof result.discountAmount === 'number' ? result.discountAmount : 0;
+      const finalAmount =
+        typeof result.finalAmount === 'number'
+          ? result.finalAmount
+          : typeof result.finalPrice === 'number'
+            ? result.finalPrice
+            : Math.max(0, total - discountAmount);
+
+      setAppliedPromo({
+        code: result.code ?? promoCode.trim().toUpperCase(),
+        discountAmount,
+        finalAmount,
+      });
     } catch (error) {
       const message = error instanceof Error && error.message
         ? error.message
@@ -180,7 +205,7 @@ function CheckoutPage() {
         color: configuredCar?.selection.find(option => option.optionGroup === 'paint')?.name ?? '',
         selectedOptions: configuredCar?.selection.map(option => option.name) ?? [],
         selectedOptionIds: configuredCar?.selection.map(option => option.id),
-        totalPrice: total,
+        totalPrice: finalTotal,
         paymentMethod,
         contactName: contact.name.trim(),
         contactPhone: contact.phone.trim(),
@@ -329,6 +354,12 @@ function CheckoutPage() {
                   <dl className="checkout-price-lines">
                     <div><dt>Базова комплектація</dt><dd>{formatMoney(basePrice)}</dd></div>
                     <div><dt>Додаткове обладнання</dt><dd>{formatMoney(optionsPrice)}</dd></div>
+                    {appliedPromo && appliedPromo.discountAmount > 0 && (
+                      <div>
+                        <dt>Промокод ({appliedPromo.code})</dt>
+                        <dd>−{formatMoney(appliedPromo.discountAmount)}</dd>
+                      </div>
+                    )}
                   </dl>
                   {configuredCar && (
                     <dl className="checkout-options">
@@ -337,7 +368,7 @@ function CheckoutPage() {
                       </div>)}
                     </dl>
                   )}
-                  <div className="checkout-total"><strong>Разом</strong><strong>{formatMoney(total)}</strong></div>
+                  <div className="checkout-total"><strong>Разом</strong><strong>{formatMoney(finalTotal)}</strong></div>
                 </>
               )}
             </div>

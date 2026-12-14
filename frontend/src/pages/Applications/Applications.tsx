@@ -11,8 +11,21 @@ import {
   configurationToSearch,
   formatMoney,
 } from '../Configurator/configuration';
-import { fetchOrders, fetchPromoCodes, getCarImageUrl, updateOrderStatus } from '../../api';
-import type { CustomerOrder, OrderStatus, PromoCodeItem } from '../../api';
+import {
+  fetchOrders,
+  fetchPromoCodes,
+  fetchUserTestDrives,
+  getCarImageUrl,
+  updateOrderStatus,
+  updateTestDriveStatus,
+} from '../../api';
+import type {
+  CustomerOrder,
+  OrderStatus,
+  PromoCodeItem,
+  TestDriveStatus,
+  UserTestDriveItem,
+} from '../../api';
 import './Applications.css';
 
 const STATUS_LABELS: Record<OrderStatus, string> = {
@@ -22,8 +35,15 @@ const STATUS_LABELS: Record<OrderStatus, string> = {
   cancelled: 'Скасована',
 };
 
+const TEST_DRIVE_STATUS_LABELS: Record<TestDriveStatus, string> = {
+  PENDING: 'Очікує підтвердження',
+  CONFIRMED: 'Підтверджено',
+  COMPLETED: 'Завершено',
+  CANCELLED: 'Скасовано',
+};
+
 type SortOrder = 'newest' | 'oldest';
-type AdminTab = 'applications' | 'promo-codes';
+type AdminTab = 'applications' | 'test-drives' | 'promo-codes';
 
 const SORT_OPTIONS: { value: SortOrder; label: string }[] = [
   { value: 'newest', label: 'Спочатку нові' },
@@ -43,6 +63,18 @@ function formatDate(value: string, variant: 'long' | 'dots' = 'long'): string {
     day: 'numeric',
     month: 'long',
     year: 'numeric',
+  }).format(parsed);
+}
+
+function formatDateTime(value: string): string {
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return '—';
+  return new Intl.DateTimeFormat('uk-UA', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
   }).format(parsed);
 }
 
@@ -112,6 +144,11 @@ export function Applications({ headingLevel = 1 }: { headingLevel?: 1 | 2 } = {}
   const [sortOrder, setSortOrder] = useState<SortOrder>('newest');
   const [activeTab, setActiveTab] = useState<AdminTab>('applications');
 
+  const [testDrives, setTestDrives] = useState<UserTestDriveItem[]>([]);
+  const [isLoadingTestDrives, setIsLoadingTestDrives] = useState(false);
+  const [testDriveError, setTestDriveError] = useState('');
+  const [updatingTestDriveId, setUpdatingTestDriveId] = useState<number | null>(null);
+
   const [promoCodes, setPromoCodes] = useState<PromoCodeItem[]>([]);
   const [isLoadingPromos, setIsLoadingPromos] = useState(false);
   const [promoError, setPromoError] = useState('');
@@ -124,6 +161,15 @@ export function Applications({ headingLevel = 1 }: { headingLevel?: 1 | 2 } = {}
         (new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime() || a.id - b.id),
     );
   }, [applications, sortOrder]);
+
+  const sortedTestDrives = useMemo(() => {
+    const direction = sortOrder === 'newest' ? -1 : 1;
+    return [...testDrives].sort(
+      (a, b) =>
+        direction *
+        (new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime() || a.id - b.id),
+    );
+  }, [testDrives, sortOrder]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -142,6 +188,30 @@ export function Applications({ headingLevel = 1 }: { headingLevel?: 1 | 2 } = {}
 
     return () => controller.abort();
   }, []);
+
+  useEffect(() => {
+    if (!isAdmin || activeTab !== 'test-drives') return;
+    const controller = new AbortController();
+    setIsLoadingTestDrives(true);
+    setTestDriveError('');
+
+    fetchUserTestDrives(controller.signal)
+      .then(setTestDrives)
+      .catch(loadError => {
+        if (controller.signal.aborted) return;
+        console.error('Не вдалося завантажити записи на тест-драйв:', loadError);
+        setTestDriveError(
+          loadError instanceof Error && loadError.message === 'Unauthorized'
+            ? 'Недостатньо прав для перегляду записів на тест-драйв.'
+            : 'Не вдалося завантажити записи на тест-драйв. Спробуйте пізніше.',
+        );
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setIsLoadingTestDrives(false);
+      });
+
+    return () => controller.abort();
+  }, [isAdmin, activeTab]);
 
   useEffect(() => {
     if (!isAdmin || activeTab !== 'promo-codes') return;
@@ -180,6 +250,19 @@ export function Applications({ headingLevel = 1 }: { headingLevel?: 1 | 2 } = {}
     }
   };
 
+  const handleTestDriveStatusChange = async (testDriveId: number, newStatus: TestDriveStatus) => {
+    try {
+      setUpdatingTestDriveId(testDriveId);
+      const updatedDrive = await updateTestDriveStatus(testDriveId, newStatus);
+      setTestDrives(prev => prev.map(drive => drive.id === testDriveId ? updatedDrive : drive));
+    } catch (err) {
+      console.error('Не вдалося оновити статус тест-драйву:', err);
+      alert('Помилка при оновленні статусу тест-драйву');
+    } finally {
+      setUpdatingTestDriveId(null);
+    }
+  };
+
   return (
     <section className="applications-page">
       <header className="applications-heading">
@@ -187,14 +270,18 @@ export function Applications({ headingLevel = 1 }: { headingLevel?: 1 | 2 } = {}
           {isAdmin
             ? activeTab === 'promo-codes'
               ? 'Промокоди'
-              : 'Усі заявки клієнтів'
+              : activeTab === 'test-drives'
+                ? 'Усі записи на тест-драйв'
+                : 'Усі заявки клієнтів'
             : 'Історія та статус заявок'}
         </Heading>
         <p>
           {isAdmin
             ? activeTab === 'promo-codes'
               ? 'Перегляд списку промокодів, параметрів знижок, лімітів використання та статусів.'
-              : 'Переглядайте заявки клієнтів, їхні контактні дані та керуйте статусами.'
+              : activeTab === 'test-drives'
+                ? 'Переглядайте записи клієнтів на тест-драйв, контактні дані та керуйте статусами.'
+                : 'Переглядайте заявки клієнтів, їхні контактні дані та керуйте статусами.'
             : 'Тут ви можете переглянути статус ваших замовлень та запитів на покупку.'}
         </p>
       </header>
@@ -213,6 +300,15 @@ export function Applications({ headingLevel = 1 }: { headingLevel?: 1 | 2 } = {}
           <button
             type="button"
             role="tab"
+            aria-selected={activeTab === 'test-drives'}
+            className={`admin-tab ${activeTab === 'test-drives' ? 'is-active' : ''}`}
+            onClick={() => setActiveTab('test-drives')}
+          >
+            Тест-драйви
+          </button>
+          <button
+            type="button"
+            role="tab"
             aria-selected={activeTab === 'promo-codes'}
             className={`admin-tab ${activeTab === 'promo-codes' ? 'is-active' : ''}`}
             onClick={() => setActiveTab('promo-codes')}
@@ -222,7 +318,86 @@ export function Applications({ headingLevel = 1 }: { headingLevel?: 1 | 2 } = {}
         </div>
       )}
 
-      {isAdmin && activeTab === 'promo-codes' ? (
+      {isAdmin && activeTab === 'test-drives' ? (
+        isLoadingTestDrives ? (
+          <p className="applications-empty" role="status">Завантажуємо записи на тест-драйв…</p>
+        ) : testDriveError ? (
+          <p className="applications-error" role="alert">{testDriveError}</p>
+        ) : testDrives.length > 0 ? (
+          <>
+            <div className="applications-toolbar">
+              <label className="applications-sort">
+                <span>Сортувати</span>
+                <select
+                  value={sortOrder}
+                  onChange={event => setSortOrder(event.target.value as SortOrder)}
+                >
+                  {SORT_OPTIONS.map(option => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <div className="applications-table-wrapper">
+              <table className="applications-table">
+                <thead>
+                  <tr>
+                    <th>ID / Дата створення</th>
+                    <th>Комплектація</th>
+                    <th>Час тест-драйву</th>
+                    <th>Клієнт</th>
+                    <th>Статус</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sortedTestDrives.map(drive => {
+                    const normalizedStatus = (drive.status?.toUpperCase() || 'PENDING') as TestDriveStatus;
+                    return (
+                      <tr key={drive.id}>
+                        <td>
+                          <strong>№{drive.id}</strong>
+                          <span className="table-date">{formatDate(drive.createdAt)}</span>
+                        </td>
+                        <td>
+                          <span className="table-car-title">Комплектація #{drive.carTrimId}</span>
+                        </td>
+                        <td>{formatDateTime(drive.scheduledAt)}</td>
+                        <td>
+                          <div className="table-contact">
+                            <strong>{drive.contactName || 'Клієнт'}</strong>
+                            <span>{drive.contactPhone || '-'}</span>
+                          </div>
+                        </td>
+                        <td>
+                          <select
+                            className={`status-select status-${normalizedStatus.toLowerCase()}`}
+                            value={normalizedStatus}
+                            disabled={updatingTestDriveId === drive.id}
+                            onChange={e =>
+                              void handleTestDriveStatusChange(drive.id, e.target.value as TestDriveStatus)
+                            }
+                          >
+                            {(Object.keys(TEST_DRIVE_STATUS_LABELS) as TestDriveStatus[]).map(statusKey => (
+                              <option key={statusKey} value={statusKey}>
+                                {TEST_DRIVE_STATUS_LABELS[statusKey]}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
+        ) : (
+          <section className="applications-empty">
+            <h2>Записів на тест-драйв поки немає</h2>
+          </section>
+        )
+      ) : isAdmin && activeTab === 'promo-codes' ? (
         isLoadingPromos ? (
           <p className="applications-empty" role="status">Завантажуємо промокоди…</p>
         ) : promoError ? (

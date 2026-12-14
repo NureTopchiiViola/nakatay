@@ -23,6 +23,10 @@ public class TestDriveService {
     private final CarTrimRepository carTrimRepository;
     private final TestDriveRepository testDriveRepository;
     private final TestDriveAvailabilityService availabilityService;
+    private final MailService mailService;
+
+    private static final java.util.Set<String> ALLOWED_STATUSES =
+        java.util.Set.of("PENDING", "CONFIRMED", "COMPLETED", "CANCELLED");
 
     @Transactional(readOnly = true)
     public List<TestDriveResponse> getTestDrives(User user) {
@@ -30,8 +34,11 @@ public class TestDriveService {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Потрібна авторизація");
         }
 
-        return testDriveRepository.findAllForUser(user.getId())
-                .stream()
+        List<TestDrive> drives = user.getRole() == com.nakatay.backend.models.Role.ADMIN
+                ? testDriveRepository.findAllForAdmin()
+                : testDriveRepository.findAllForUser(user.getId());
+
+        return drives.stream()
                 .map(this::toResponse)
                 .toList();
     }
@@ -59,6 +66,37 @@ public class TestDriveService {
         testDrive.setContactPhone(request.contactPhone().trim());
 
         TestDrive saved = testDriveRepository.save(testDrive);
+        return toResponse(saved);
+    }
+
+    @Transactional
+    public TestDriveResponse updateTestDriveStatus(User user, Long testDriveId, String status) {
+        if (user == null || user.getRole() != com.nakatay.backend.models.Role.ADMIN) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Доступ лише для адміністратора");
+        }
+        if (status == null || !ALLOWED_STATUSES.contains(status.trim().toUpperCase(java.util.Locale.ROOT))) {
+            throw new IllegalArgumentException("Некоректний статус тест-драйву");
+        }
+
+        TestDrive testDrive = testDriveRepository.findById(testDriveId)
+                .orElseThrow(() -> new ResourceNotFoundException("Запис на тест-драйв не знайдено"));
+
+        testDrive.setStatus(status.trim().toUpperCase(java.util.Locale.ROOT));
+        TestDrive saved = testDriveRepository.save(testDrive);
+
+        String recipientEmail = saved.getUser() != null ? saved.getUser().getEmail() : null;
+        String carInfo = saved.getCarTrim() != null && saved.getCarTrim().getTrimName() != null
+                ? saved.getCarTrim().getTrimName()
+                : "Комплектація #" + saved.getCarTrim().getId();
+
+        mailService.sendTestDriveStatusUpdate(
+                recipientEmail,
+                saved.getId(),
+                carInfo,
+                saved.getScheduledAt().toString(),
+                saved.getStatus()
+        );
+
         return toResponse(saved);
     }
 

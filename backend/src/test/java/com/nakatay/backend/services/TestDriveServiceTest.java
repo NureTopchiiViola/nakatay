@@ -2,6 +2,7 @@ package com.nakatay.backend.services;
 
 import com.nakatay.backend.dto.request.CreateTestDriveRequest;
 import com.nakatay.backend.models.CarTrim;
+import com.nakatay.backend.models.Role;
 import com.nakatay.backend.models.TestDrive;
 import com.nakatay.backend.models.User;
 import com.nakatay.backend.repositories.CarTrimRepository;
@@ -34,17 +35,25 @@ class TestDriveServiceTest {
     private CarTrimRepository carTrimRepository;
     private TestDriveRepository testDriveRepository;
     private TestDriveAvailabilityService availabilityService;
+    private MailService mailService;
     private TestDriveService testDriveService;
     private final CarTrim carTrim = new CarTrim();
-    private final User user = User.builder().id(10L).build();
+    private final User user = User.builder().id(10L).email("client@example.com").role(Role.CLIENT).build();
 
     @BeforeEach
     void setUp() {
         carTrimRepository = mock(CarTrimRepository.class);
         testDriveRepository = mock(TestDriveRepository.class);
         availabilityService = mock(TestDriveAvailabilityService.class);
-        testDriveService = new TestDriveService(carTrimRepository, testDriveRepository, availabilityService);
+        mailService = mock(MailService.class);
+        testDriveService = new TestDriveService(
+                carTrimRepository,
+                testDriveRepository,
+                availabilityService,
+                mailService
+        );
         carTrim.setId(5L);
+        carTrim.setTrimName("Comfort");
         when(carTrimRepository.findByIdForUpdate(5L)).thenReturn(Optional.of(carTrim));
     }
 
@@ -148,6 +157,45 @@ class TestDriveServiceTest {
 
         assertEquals(HttpStatus.UNAUTHORIZED, exception.getStatusCode());
         verifyNoInteractions(testDriveRepository);
+    }
+
+    @Test
+    void updatesTestDriveStatusAsAdminAndSendsEmail() {
+        User admin = User.builder().id(1L).role(Role.ADMIN).build();
+        Instant scheduledAt = nextMondayAtTen();
+
+        TestDrive existing = new TestDrive();
+        existing.setId(7L);
+        existing.setUser(user);
+        existing.setCarTrim(carTrim);
+        existing.setScheduledAt(scheduledAt);
+        existing.setStatus("PENDING");
+        existing.setContactName("Олена Коваль");
+        existing.setContactPhone("0671234567");
+
+        when(testDriveRepository.findById(7L)).thenReturn(Optional.of(existing));
+        when(testDriveRepository.save(any(TestDrive.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        var response = testDriveService.updateTestDriveStatus(admin, 7L, "confirmed");
+
+        assertEquals("CONFIRMED", response.status());
+        verify(testDriveRepository).save(existing);
+        verify(mailService).sendTestDriveStatusUpdate(
+                "client@example.com",
+                7L,
+                "Comfort",
+                scheduledAt.toString(),
+                "CONFIRMED"
+        );
+    }
+
+    @Test
+    void rejectsTestDriveStatusUpdateForNonAdmin() {
+        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
+                () -> testDriveService.updateTestDriveStatus(user, 7L, "CONFIRMED"));
+
+        assertEquals(HttpStatus.FORBIDDEN, exception.getStatusCode());
+        verifyNoInteractions(testDriveRepository, mailService);
     }
 
     private Instant nextMondayAtTen() {

@@ -14,7 +14,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -23,6 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 @Tag(name = "Тест-драйви")
 @RestController
@@ -73,5 +76,16 @@ public class TestDriveController {
             @RequestParam(required = false) Instant scheduledAt
     ) {
         return availabilityService.getAvailability(carTrimId, from, to, scheduledAt);
+    }
+
+    @Operation(summary = "Оновити статус запису на тест-драйв (лише для адміністратора)")
+    @PutMapping("/{id}/status")
+    public TestDriveResponse updateTestDriveStatus(
+            @AuthenticationPrincipal User currentUser,
+            @PathVariable Long id,
+            @RequestBody Map<String, String> body
+    ) {
+        String status = body != null ? body.get("status") : null;
+        return testDriveService.updateTestDriveStatus(currentUser, id, status);
     }
 }

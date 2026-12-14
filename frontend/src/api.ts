@@ -752,6 +752,48 @@ export async function fetchUserTestDrives(signal?: AbortSignal): Promise<UserTes
   });
 }
 
+export type TestDriveStatus = 'PENDING' | 'CONFIRMED' | 'COMPLETED' | 'CANCELLED';
+
+export async function updateTestDriveStatus(
+  testDriveId: number,
+  status: TestDriveStatus,
+): Promise<UserTestDriveItem> {
+  const response = await fetch(`${API_BASE_URL}/api/test-drives/${testDriveId}/status`, {
+    method: 'PUT',
+    headers: {
+      Authorization: `Bearer ${getAccessToken()}`,
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ status }),
+  });
+
+  if (response.status === 401 || response.status === 403) {
+    throw new Error('Unauthorized');
+  }
+  if (!response.ok) {
+    let message = `Failed to update test drive status: ${response.status}`;
+    try {
+      const errBody = (await response.json()) as { message?: string; error?: string };
+      if (errBody.message) message = errBody.message;
+      else if (errBody.error) message = errBody.error;
+    } catch {
+    }
+    throw new Error(message);
+  }
+
+  const raw = (await response.json()) as Record<string, unknown>;
+  return {
+    id: Number(raw.id ?? testDriveId),
+    carTrimId: Number(raw.carTrimId ?? 0),
+    scheduledAt: typeof raw.scheduledAt === 'string' ? raw.scheduledAt : '',
+    status: typeof raw.status === 'string' ? raw.status : status,
+    contactName: typeof raw.contactName === 'string' ? raw.contactName : '',
+    contactPhone: typeof raw.contactPhone === 'string' ? raw.contactPhone : '',
+    createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : '',
+  };
+}
+
 export type PromoDiscountType = 'PERCENTAGE' | 'FIXED';
 
 export interface PromoCodeItem {
@@ -789,6 +831,95 @@ export async function fetchPromoCodes(signal?: AbortSignal): Promise<PromoCodeIt
   return data;
 }
 
+export interface CreatePromoCodePayload {
+  code: string;
+  discountType: PromoDiscountType;
+  discountValue: number;
+  usageLimit?: number | null;
+  expiresAt?: string | null;
+}
+
+export async function createPromoCode(payload: CreatePromoCodePayload): Promise<PromoCodeItem> {
+  const response = await fetch(`${API_BASE_URL}/api/promo-codes`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${getAccessToken()}`,
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      code: payload.code.trim().toUpperCase(),
+      discountType: payload.discountType,
+      discountValue: payload.discountValue,
+      usageLimit: payload.usageLimit ?? null,
+      expiresAt: payload.expiresAt ?? null,
+    }),
+  });
+
+  if (response.status === 401 || response.status === 403) {
+    throw new Error('Unauthorized');
+  }
+  if (!response.ok) {
+    let message = `Не вдалося створити промокод (${response.status})`;
+    try {
+      const errBody = (await response.json()) as { message?: string; error?: string };
+      if (typeof errBody.message === 'string' && errBody.message.trim()) {
+        message = errBody.message.trim();
+      } else if (typeof errBody.error === 'string' && errBody.error.trim()) {
+        message = errBody.error.trim();
+      }
+    } catch {
+      // ігноруємо помилку парсингу тіла помилки
+    }
+    throw new Error(message);
+  }
+
+  const data: unknown = await response.json();
+  if (!isPromoCodeItem(data)) {
+    throw new Error('Сервер повернув некоректні дані промокоду.');
+  }
+  return data;
+}
+
+export async function updatePromoCodeStatus(
+  promoId: number,
+  isActive: boolean,
+): Promise<PromoCodeItem> {
+  const params = new URLSearchParams({ isActive: String(isActive) });
+  const response = await fetch(
+    `${API_BASE_URL}/api/promo-codes/${promoId}/status?${params.toString()}`,
+    {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${getAccessToken()}`,
+        Accept: 'application/json',
+      },
+    },
+  );
+
+  if (response.status === 401 || response.status === 403) {
+    throw new Error('Unauthorized');
+  }
+  if (!response.ok) {
+    let message = `Не вдалося змінити статус промокоду (${response.status})`;
+    try {
+      const errBody = (await response.json()) as { message?: string; error?: string };
+      if (typeof errBody.message === 'string' && errBody.message.trim()) {
+        message = errBody.message.trim();
+      }
+    } catch {
+      // ігноруємо помилку парсингу
+    }
+    throw new Error(message);
+  }
+
+  const data: unknown = await response.json();
+  if (!isPromoCodeItem(data)) {
+    throw new Error('Сервер повернув некоректні дані промокоду.');
+  }
+  return data;
+}
+
 function isPromoCodeItem(value: unknown): value is PromoCodeItem {
   if (!value || typeof value !== 'object') return false;
   const item = value as Record<string, unknown>;
@@ -804,10 +935,12 @@ function isPromoCodeItem(value: unknown): value is PromoCodeItem {
 }
 
 export interface ValidatePromoCodeResponse {
+  code?: string;
   valid?: boolean;
   message?: string;
   discountAmount?: number;
   discountPercent?: number;
+  finalAmount?: number;
   finalPrice?: number;
   totalPrice?: number;
 }
@@ -816,6 +949,7 @@ export async function validatePromoCode(
   code: string,
   orderAmount: number,
   signal?: AbortSignal,
+  
 ): Promise<ValidatePromoCodeResponse> {
   const normalizedCode = code.trim();
   if (!normalizedCode) {
@@ -869,11 +1003,18 @@ export async function validatePromoCode(
   }
 
   return {
-    valid: typeof data?.valid === 'boolean' ? data.valid : true,
-    message: backendMessage || undefined,
-    discountAmount: typeof data?.discountAmount === 'number' ? data.discountAmount : undefined,
-    discountPercent: typeof data?.discountPercent === 'number' ? data.discountPercent : undefined,
-    finalPrice: typeof data?.finalPrice === 'number' ? data.finalPrice : undefined,
-    totalPrice: typeof data?.totalPrice === 'number' ? data.totalPrice : undefined,
-  };
+      valid: typeof data?.valid === 'boolean' ? data.valid : true,
+      code: typeof data?.code === 'string' ? data.code : normalizedCode.toUpperCase(),
+      message: backendMessage || undefined,
+      discountAmount: typeof data?.discountAmount === 'number' ? data.discountAmount : undefined,
+      discountPercent: typeof data?.discountPercent === 'number' ? data.discountPercent : undefined,
+      finalAmount: typeof data?.finalAmount === 'number' ? data.finalAmount : undefined,
+      finalPrice:
+        typeof data?.finalPrice === 'number'
+          ? data.finalPrice
+          : typeof data?.finalAmount === 'number'
+            ? data.finalAmount
+            : undefined,
+      totalPrice: typeof data?.totalPrice === 'number' ? data.totalPrice : undefined,
+    };
 }

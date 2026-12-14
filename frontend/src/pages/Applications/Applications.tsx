@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import type { FormEvent } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { MdDirectionsCarFilled } from 'react-icons/md';
 import {
@@ -11,8 +12,24 @@ import {
   configurationToSearch,
   formatMoney,
 } from '../Configurator/configuration';
-import { fetchOrders, fetchPromoCodes, getCarImageUrl, updateOrderStatus } from '../../api';
-import type { CustomerOrder, OrderStatus, PromoCodeItem } from '../../api';
+import {
+  createPromoCode,
+  fetchOrders,
+  fetchPromoCodes,
+  fetchUserTestDrives,
+  getCarImageUrl,
+  updateOrderStatus,
+  updatePromoCodeStatus,
+  updateTestDriveStatus,
+} from '../../api';
+import type {
+  CustomerOrder,
+  OrderStatus,
+  PromoCodeItem,
+  PromoDiscountType,
+  TestDriveStatus,
+  UserTestDriveItem,
+} from '../../api';
 import './Applications.css';
 
 const STATUS_LABELS: Record<OrderStatus, string> = {
@@ -22,8 +39,23 @@ const STATUS_LABELS: Record<OrderStatus, string> = {
   cancelled: 'Скасована',
 };
 
+const TEST_DRIVE_STATUS_LABELS: Record<TestDriveStatus, string> = {
+  PENDING: 'Очікує підтвердження',
+  CONFIRMED: 'Підтверджено',
+  COMPLETED: 'Завершено',
+  CANCELLED: 'Скасовано',
+};
+
 type SortOrder = 'newest' | 'oldest';
-type AdminTab = 'applications' | 'promo-codes';
+type AdminTab = 'applications' | 'test-drives' | 'promo-codes';
+
+interface PromoFormErrors {
+  code?: string;
+  discountValue?: string;
+  usageLimit?: string;
+  expiresAt?: string;
+  submit?: string;
+}
 
 const SORT_OPTIONS: { value: SortOrder; label: string }[] = [
   { value: 'newest', label: 'Спочатку нові' },
@@ -43,6 +75,18 @@ function formatDate(value: string, variant: 'long' | 'dots' = 'long'): string {
     day: 'numeric',
     month: 'long',
     year: 'numeric',
+  }).format(parsed);
+}
+
+function formatDateTime(value: string): string {
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return '—';
+  return new Intl.DateTimeFormat('uk-UA', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
   }).format(parsed);
 }
 
@@ -112,9 +156,23 @@ export function Applications({ headingLevel = 1 }: { headingLevel?: 1 | 2 } = {}
   const [sortOrder, setSortOrder] = useState<SortOrder>('newest');
   const [activeTab, setActiveTab] = useState<AdminTab>('applications');
 
+  const [testDrives, setTestDrives] = useState<UserTestDriveItem[]>([]);
+  const [isLoadingTestDrives, setIsLoadingTestDrives] = useState(false);
+  const [testDriveError, setTestDriveError] = useState('');
+  const [updatingTestDriveId, setUpdatingTestDriveId] = useState<number | null>(null);
+
   const [promoCodes, setPromoCodes] = useState<PromoCodeItem[]>([]);
   const [isLoadingPromos, setIsLoadingPromos] = useState(false);
   const [promoError, setPromoError] = useState('');
+  const [isPromoFormOpen, setIsPromoFormOpen] = useState(false);
+  const [promoCodeInput, setPromoCodeInput] = useState('');
+  const [promoDiscountType, setPromoDiscountType] = useState<PromoDiscountType>('PERCENTAGE');
+  const [promoDiscountValue, setPromoDiscountValue] = useState('');
+  const [promoUsageLimit, setPromoUsageLimit] = useState('');
+  const [promoExpiresAt, setPromoExpiresAt] = useState('');
+  const [promoFormErrors, setPromoFormErrors] = useState<PromoFormErrors>({});
+  const [isCreatingPromo, setIsCreatingPromo] = useState(false);
+  const [deactivatingPromoId, setDeactivatingPromoId] = useState<number | null>(null);
 
   const sortedApplications = useMemo(() => {
     const direction = sortOrder === 'newest' ? -1 : 1;
@@ -124,6 +182,15 @@ export function Applications({ headingLevel = 1 }: { headingLevel?: 1 | 2 } = {}
         (new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime() || a.id - b.id),
     );
   }, [applications, sortOrder]);
+
+  const sortedTestDrives = useMemo(() => {
+    const direction = sortOrder === 'newest' ? -1 : 1;
+    return [...testDrives].sort(
+      (a, b) =>
+        direction *
+        (new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime() || a.id - b.id),
+    );
+  }, [testDrives, sortOrder]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -142,6 +209,30 @@ export function Applications({ headingLevel = 1 }: { headingLevel?: 1 | 2 } = {}
 
     return () => controller.abort();
   }, []);
+
+  useEffect(() => {
+    if (!isAdmin || activeTab !== 'test-drives') return;
+    const controller = new AbortController();
+    setIsLoadingTestDrives(true);
+    setTestDriveError('');
+
+    fetchUserTestDrives(controller.signal)
+      .then(setTestDrives)
+      .catch(loadError => {
+        if (controller.signal.aborted) return;
+        console.error('Не вдалося завантажити записи на тест-драйв:', loadError);
+        setTestDriveError(
+          loadError instanceof Error && loadError.message === 'Unauthorized'
+            ? 'Недостатньо прав для перегляду записів на тест-драйв.'
+            : 'Не вдалося завантажити записи на тест-драйв. Спробуйте пізніше.',
+        );
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setIsLoadingTestDrives(false);
+      });
+
+    return () => controller.abort();
+  }, [isAdmin, activeTab]);
 
   useEffect(() => {
     if (!isAdmin || activeTab !== 'promo-codes') return;
@@ -180,6 +271,110 @@ export function Applications({ headingLevel = 1 }: { headingLevel?: 1 | 2 } = {}
     }
   };
 
+  const handleTestDriveStatusChange = async (testDriveId: number, newStatus: TestDriveStatus) => {
+    try {
+      setUpdatingTestDriveId(testDriveId);
+      const updatedDrive = await updateTestDriveStatus(testDriveId, newStatus);
+      setTestDrives(prev => prev.map(drive => drive.id === testDriveId ? updatedDrive : drive));
+    } catch (err) {
+      console.error('Не вдалося оновити статус тест-драйву:', err);
+      alert('Помилка при оновленні статусу тест-драйву');
+    } finally {
+      setUpdatingTestDriveId(null);
+    }
+  };
+
+  const resetPromoForm = () => {
+    setPromoCodeInput('');
+    setPromoDiscountType('PERCENTAGE');
+    setPromoDiscountValue('');
+    setPromoUsageLimit('');
+    setPromoExpiresAt('');
+    setPromoFormErrors({});
+  };
+
+  const validatePromoForm = (): PromoFormErrors => {
+    const errors: PromoFormErrors = {};
+    const trimmedCode = promoCodeInput.trim().toUpperCase();
+
+    if (!trimmedCode) {
+      errors.code = 'Введіть код промокоду.';
+    } else if (trimmedCode.length < 3 || trimmedCode.length > 50) {
+      errors.code = 'Код має містити від 3 до 50 символів.';
+    } else if (!/^[A-Z0-9_-]+$/.test(trimmedCode)) {
+      errors.code = 'Дозволені лише латинські літери, цифри, «-» та «_».';
+    } else if (promoCodes.some(item => item.code.toUpperCase() === trimmedCode)) {
+      errors.code = 'Промокод із такою назвою вже існує.';
+    }
+
+    const numericValue = Number(promoDiscountValue);
+    if (!promoDiscountValue.trim() || Number.isNaN(numericValue) || numericValue <= 0) {
+      errors.discountValue = 'Вкажіть коректний розмір знижки більше 0.';
+    } else if (promoDiscountType === 'PERCENTAGE' && numericValue > 100) {
+      errors.discountValue = 'Відсоткова знижка не може перевищувати 100%.';
+    }
+
+    if (promoUsageLimit.trim()) {
+      const parsedLimit = Number(promoUsageLimit);
+      if (!Number.isInteger(parsedLimit) || parsedLimit <= 0) {
+        errors.usageLimit = 'Ліміт має бути цілим числом більше 0.';
+      }
+    }
+
+    if (promoExpiresAt) {
+      const expiryDate = new Date(`${promoExpiresAt}T23:59:59`);
+      if (Number.isNaN(expiryDate.getTime()) || expiryDate.getTime() <= Date.now()) {
+        errors.expiresAt = 'Оберіть майбутню дату завершення дії.';
+      }
+    }
+
+    return errors;
+  };
+
+  const handleCreatePromoSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const validationErrors = validatePromoForm();
+    if (Object.keys(validationErrors).length > 0) {
+      setPromoFormErrors(validationErrors);
+      return;
+    }
+
+    try {
+      setIsCreatingPromo(true);
+      setPromoFormErrors({});
+      const created = await createPromoCode({
+        code: promoCodeInput.trim().toUpperCase(),
+        discountType: promoDiscountType,
+        discountValue: Number(promoDiscountValue),
+        usageLimit: promoUsageLimit.trim() ? Number(promoUsageLimit) : null,
+        expiresAt: promoExpiresAt ? new Date(`${promoExpiresAt}T23:59:59Z`).toISOString() : null,
+      });
+      setPromoCodes(prev => [created, ...prev]);
+      resetPromoForm();
+      setIsPromoFormOpen(false);
+    } catch (err) {
+      console.error('Не вдалося створити промокод:', err);
+      setPromoFormErrors({
+        submit: err instanceof Error ? err.message : 'Помилка при створенні промокоду.',
+      });
+    } finally {
+      setIsCreatingPromo(false);
+    }
+  };
+
+  const handleDeactivatePromo = async (promoId: number) => {
+    try {
+      setDeactivatingPromoId(promoId);
+      const updated = await updatePromoCodeStatus(promoId, false);
+      setPromoCodes(prev => prev.map(item => (item.id === promoId ? updated : item)));
+    } catch (err) {
+      console.error('Не вдалося деактивувати промокод:', err);
+      alert(err instanceof Error ? err.message : 'Помилка при деактивації промокоду');
+    } finally {
+      setDeactivatingPromoId(null);
+    }
+  };
+
   return (
     <section className="applications-page">
       <header className="applications-heading">
@@ -187,14 +382,18 @@ export function Applications({ headingLevel = 1 }: { headingLevel?: 1 | 2 } = {}
           {isAdmin
             ? activeTab === 'promo-codes'
               ? 'Промокоди'
-              : 'Усі заявки клієнтів'
+              : activeTab === 'test-drives'
+                ? 'Усі записи на тест-драйв'
+                : 'Усі заявки клієнтів'
             : 'Історія та статус заявок'}
         </Heading>
         <p>
           {isAdmin
             ? activeTab === 'promo-codes'
               ? 'Перегляд списку промокодів, параметрів знижок, лімітів використання та статусів.'
-              : 'Переглядайте заявки клієнтів, їхні контактні дані та керуйте статусами.'
+              : activeTab === 'test-drives'
+                ? 'Переглядайте записи клієнтів на тест-драйв, контактні дані та керуйте статусами.'
+                : 'Переглядайте заявки клієнтів, їхні контактні дані та керуйте статусами.'
             : 'Тут ви можете переглянути статус ваших замовлень та запитів на покупку.'}
         </p>
       </header>
@@ -213,6 +412,15 @@ export function Applications({ headingLevel = 1 }: { headingLevel?: 1 | 2 } = {}
           <button
             type="button"
             role="tab"
+            aria-selected={activeTab === 'test-drives'}
+            className={`admin-tab ${activeTab === 'test-drives' ? 'is-active' : ''}`}
+            onClick={() => setActiveTab('test-drives')}
+          >
+            Тест-драйви
+          </button>
+          <button
+            type="button"
+            role="tab"
             aria-selected={activeTab === 'promo-codes'}
             className={`admin-tab ${activeTab === 'promo-codes' ? 'is-active' : ''}`}
             onClick={() => setActiveTab('promo-codes')}
@@ -222,52 +430,271 @@ export function Applications({ headingLevel = 1 }: { headingLevel?: 1 | 2 } = {}
         </div>
       )}
 
-      {isAdmin && activeTab === 'promo-codes' ? (
-        isLoadingPromos ? (
-          <p className="applications-empty" role="status">Завантажуємо промокоди…</p>
-        ) : promoError ? (
-          <p className="applications-error" role="alert">{promoError}</p>
-        ) : promoCodes.length > 0 ? (
-          <div className="applications-table-wrapper">
-            <table className="applications-table promo-codes-table">
-              <thead>
-                <tr>
-                  <th>Код</th>
-                  <th>Тип знижки</th>
-                  <th>Розмір</th>
-                  <th>Ліміт</th>
-                  <th>Фактично використано</th>
-                  <th>Дата створення</th>
-                  <th>Поточний статус</th>
-                </tr>
-              </thead>
-              <tbody>
-                {promoCodes.map(promo => {
-                  const status = getPromoStatusLabel(promo);
-                  return (
-                    <tr key={promo.id}>
-                      <td><strong>{promo.code}</strong></td>
-                      <td>{formatDiscountType(promo.discountType)}</td>
-                      <td><strong>{formatDiscountValue(promo)}</strong></td>
-                      <td>{promo.usageLimit ?? 'Без ліміту'}</td>
-                      <td>{promo.usedCount}</td>
-                      <td>{formatDate(promo.createdAt, 'dots')}</td>
-                      <td>
-                        <span className={`promo-status-badge ${status.className}`}>
-                          {status.label}
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+      {isAdmin && activeTab === 'test-drives' ? (
+        isLoadingTestDrives ? (
+          <p className="applications-empty" role="status">Завантажуємо записи на тест-драйв…</p>
+        ) : testDriveError ? (
+          <p className="applications-error" role="alert">{testDriveError}</p>
+        ) : testDrives.length > 0 ? (
+          <>
+            <div className="applications-toolbar">
+              <label className="applications-sort">
+                <span>Сортувати</span>
+                <select
+                  value={sortOrder}
+                  onChange={event => setSortOrder(event.target.value as SortOrder)}
+                >
+                  {SORT_OPTIONS.map(option => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <div className="applications-table-wrapper">
+              <table className="applications-table">
+                <thead>
+                  <tr>
+                    <th>ID / Дата створення</th>
+                    <th>Комплектація</th>
+                    <th>Час тест-драйву</th>
+                    <th>Клієнт</th>
+                    <th>Статус</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sortedTestDrives.map(drive => {
+                    const normalizedStatus = (drive.status?.toUpperCase() || 'PENDING') as TestDriveStatus;
+                    return (
+                      <tr key={drive.id}>
+                        <td>
+                          <strong>№{drive.id}</strong>
+                          <span className="table-date">{formatDate(drive.createdAt)}</span>
+                        </td>
+                        <td>
+                          <span className="table-car-title">Комплектація #{drive.carTrimId}</span>
+                        </td>
+                        <td>{formatDateTime(drive.scheduledAt)}</td>
+                        <td>
+                          <div className="table-contact">
+                            <strong>{drive.contactName || 'Клієнт'}</strong>
+                            <span>{drive.contactPhone || '-'}</span>
+                          </div>
+                        </td>
+                        <td>
+                          <select
+                            className={`status-select status-${normalizedStatus.toLowerCase()}`}
+                            value={normalizedStatus}
+                            disabled={updatingTestDriveId === drive.id}
+                            onChange={e =>
+                              void handleTestDriveStatusChange(drive.id, e.target.value as TestDriveStatus)
+                            }
+                          >
+                            {(Object.keys(TEST_DRIVE_STATUS_LABELS) as TestDriveStatus[]).map(statusKey => (
+                              <option key={statusKey} value={statusKey}>
+                                {TEST_DRIVE_STATUS_LABELS[statusKey]}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
         ) : (
           <section className="applications-empty">
-            <h2>Промокодів поки немає</h2>
+            <h2>Записів на тест-драйв поки немає</h2>
           </section>
         )
+      ) : isAdmin && activeTab === 'promo-codes' ? (
+        <>
+          <div className="promo-toolbar">
+            <button
+              type="button"
+              className="promo-add-button"
+              onClick={() => {
+                if (isPromoFormOpen) {
+                  resetPromoForm();
+                  setIsPromoFormOpen(false);
+                } else {
+                  setIsPromoFormOpen(true);
+                }
+              }}
+            >
+              {isPromoFormOpen ? 'Скасувати' : '+ Додати'}
+            </button>
+          </div>
+
+          {isPromoFormOpen && (
+            <form className="promo-form-card" onSubmit={e => void handleCreatePromoSubmit(e)} noValidate>
+              <h2>Новий промокод</h2>
+
+              {promoFormErrors.submit && (
+                <p className="applications-error" role="alert">{promoFormErrors.submit}</p>
+              )}
+
+              <div className="promo-form-grid">
+                <div className="promo-field">
+                  <label htmlFor="promo-code-input">Код промокоду *</label>
+                  <input
+                    id="promo-code-input"
+                    type="text"
+                    placeholder="Наприклад, SUMMER2026"
+                    value={promoCodeInput}
+                    onChange={e => setPromoCodeInput(e.target.value.toUpperCase())}
+                  />
+                  {promoFormErrors.code && (
+                    <span className="promo-field-error">{promoFormErrors.code}</span>
+                  )}
+                </div>
+
+                <div className="promo-field">
+                  <label htmlFor="promo-discount-type">Тип знижки *</label>
+                  <select
+                    id="promo-discount-type"
+                    value={promoDiscountType}
+                    onChange={e => setPromoDiscountType(e.target.value as PromoDiscountType)}
+                  >
+                    <option value="PERCENTAGE">Відсоток (%)</option>
+                    <option value="FIXED">Фіксована сума (₴)</option>
+                  </select>
+                </div>
+
+                <div className="promo-field">
+                  <label htmlFor="promo-discount-value">
+                    {promoDiscountType === 'PERCENTAGE' ? 'Розмір знижки (%) *' : 'Розмір знижки (₴) *'}
+                  </label>
+                  <input
+                    id="promo-discount-value"
+                    type="number"
+                    min="1"
+                    max={promoDiscountType === 'PERCENTAGE' ? '100' : undefined}
+                    step="any"
+                    placeholder={promoDiscountType === 'PERCENTAGE' ? '10' : '50000'}
+                    value={promoDiscountValue}
+                    onChange={e => setPromoDiscountValue(e.target.value)}
+                  />
+                  {promoFormErrors.discountValue && (
+                    <span className="promo-field-error">{promoFormErrors.discountValue}</span>
+                  )}
+                </div>
+
+                <div className="promo-field">
+                  <label htmlFor="promo-usage-limit">Ліміт використань (необов’язково)</label>
+                  <input
+                    id="promo-usage-limit"
+                    type="number"
+                    min="1"
+                    step="1"
+                    placeholder="Без ліміту"
+                    value={promoUsageLimit}
+                    onChange={e => setPromoUsageLimit(e.target.value)}
+                  />
+                  {promoFormErrors.usageLimit && (
+                    <span className="promo-field-error">{promoFormErrors.usageLimit}</span>
+                  )}
+                </div>
+
+                <div className="promo-field">
+                  <label htmlFor="promo-expires-at">Дійсний до (необов’язково)</label>
+                  <input
+                    id="promo-expires-at"
+                    type="date"
+                    value={promoExpiresAt}
+                    onChange={e => setPromoExpiresAt(e.target.value)}
+                  />
+                  {promoFormErrors.expiresAt && (
+                    <span className="promo-field-error">{promoFormErrors.expiresAt}</span>
+                  )}
+                </div>
+              </div>
+
+              <div className="promo-form-actions">
+                <button
+                  type="button"
+                  className="promo-cancel-button"
+                  onClick={() => {
+                    resetPromoForm();
+                    setIsPromoFormOpen(false);
+                  }}
+                >
+                  Скасувати
+                </button>
+                <button
+                  type="submit"
+                  className="promo-submit-button"
+                  disabled={isCreatingPromo}
+                >
+                  {isCreatingPromo ? 'Збереження…' : 'Зберегти промокод'}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {isLoadingPromos ? (
+            <p className="applications-empty" role="status">Завантажуємо промокоди…</p>
+          ) : promoError ? (
+            <p className="applications-error" role="alert">{promoError}</p>
+          ) : promoCodes.length > 0 ? (
+            <div className="applications-table-wrapper">
+              <table className="applications-table promo-codes-table">
+                <thead>
+                  <tr>
+                    <th>Код</th>
+                    <th>Тип знижки</th>
+                    <th>Розмір</th>
+                    <th>Ліміт</th>
+                    <th>Фактично використано</th>
+                    <th>Дата створення</th>
+                    <th>Поточний статус</th>
+                    <th>Дії</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {promoCodes.map(promo => {
+                    const status = getPromoStatusLabel(promo);
+                    return (
+                      <tr key={promo.id}>
+                        <td><strong>{promo.code}</strong></td>
+                        <td>{formatDiscountType(promo.discountType)}</td>
+                        <td><strong>{formatDiscountValue(promo)}</strong></td>
+                        <td>{promo.usageLimit ?? 'Без ліміту'}</td>
+                        <td>{promo.usedCount}</td>
+                        <td>{formatDate(promo.createdAt, 'dots')}</td>
+                        <td>
+                          <span className={`promo-status-badge ${status.className}`}>
+                            {status.label}
+                          </span>
+                        </td>
+                        <td>
+                          {promo.isActive ? (
+                            <button
+                              type="button"
+                              className="promo-deactivate-button"
+                              disabled={deactivatingPromoId === promo.id}
+                              onClick={() => void handleDeactivatePromo(promo.id)}
+                            >
+                              {deactivatingPromoId === promo.id ? 'Деактивація…' : 'Деактивувати'}
+                            </button>
+                          ) : (
+                            <span className="promo-action-muted">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <section className="applications-empty">
+              <h2>Промокодів поки немає</h2>
+            </section>
+          )}
+        </>
       ) : (
         <>
           {createdApplicationId && (

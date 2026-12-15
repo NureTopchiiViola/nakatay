@@ -16,6 +16,7 @@ import { FavoritesProvider } from './context/FavoritesContext';
 import { AuthModalProvider } from './context/AuthModalProvider';
 import { Applications } from './pages/Applications/Applications';
 import { TestDrive } from './pages/TestDrive/TestDrive';
+import AiConsultantWidget from './components/ai/AiConsultantWidget';
 
 export default function App() {
   return (
@@ -80,6 +81,7 @@ export default function App() {
               </main>
 
               <Footer />
+              <AiConsultantWidget />
             </div>
           </Router>
         </CarComparisonProvider>

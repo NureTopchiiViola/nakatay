@@ -50,6 +50,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/configurator/custom-builds/share").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/configurator/custom-builds/share/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/promo-codes/validate").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/ai/chat").permitAll()
                         .requestMatchers("/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         .requestMatchers("/error").permitAll()
 

@@ -1018,3 +1018,78 @@ export async function validatePromoCode(
       totalPrice: typeof data?.totalPrice === 'number' ? data.totalPrice : undefined,
     };
 }
+
+export interface AiChatHistoryItem {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface AiChatRequestPayload {
+  message: string;
+  history?: AiChatHistoryItem[];
+  currentCarId?: number | null;
+  currentTrimId?: number | null;
+}
+
+export interface AiRecommendedCar {
+  id: number;
+  trimId: number;
+  title: string;
+  price: number;
+  imageUrl: string | null;
+  engine: string;
+  transmission: string;
+}
+
+export interface AiChatResponsePayload {
+  reply: string;
+  recommendedCars: AiRecommendedCar[];
+}
+
+export async function sendAiChat(
+  payload: AiChatRequestPayload,
+  signal?: AbortSignal,
+): Promise<AiChatResponsePayload> {
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    'Content-Type': 'application/json',
+  };
+
+  const token = localStorage.getItem('accessToken');
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const response = await fetch(`${API_BASE_URL}/api/ai/chat`, {
+    method: 'POST',
+    signal,
+    headers,
+    body: JSON.stringify({
+      message: payload.message,
+      history: payload.history ?? [],
+      currentCarId: payload.currentCarId ?? null,
+      currentTrimId: payload.currentTrimId ?? null,
+    }),
+  });
+
+  if (!response.ok) {
+    let message = `AI chat request failed (${response.status})`;
+    try {
+      const errBody = (await response.json()) as { message?: string; error?: string };
+      if (typeof errBody.message === 'string' && errBody.message.trim()) {
+        message = errBody.message.trim();
+      } else if (typeof errBody.error === 'string' && errBody.error.trim()) {
+        message = errBody.error.trim();
+      }
+    } catch {
+      // Ignore non-JSON error bodies
+    }
+    throw new Error(message);
+  }
+
+  const data = (await response.json()) as Partial<AiChatResponsePayload>;
+  return {
+    reply: typeof data.reply === 'string' ? data.reply : '',
+    recommendedCars: Array.isArray(data.recommendedCars) ? data.recommendedCars : [],
+  };
+}

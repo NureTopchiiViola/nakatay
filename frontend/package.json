@@ -8,7 +8,11 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test:configurator": "node --test tests/configurator.test.mjs tests/bmwCustomization.test.mjs"
+    "test:configurator": "node --test tests/configurator.test.mjs tests/bmwCustomization.test.mjs",
+    "test:aqa": "playwright test --project=live --grep-invert @contract",
+    "test:aqa:live-regressions": "playwright test --project=live --grep @contract",
+    "test:aqa:demo": "playwright test --project=demo",
+    "test:aqa:regressions": "playwright test --project=regressions"
   },
   "dependencies": {
     "@react-oauth/google": "^0.13.5",
@@ -19,6 +23,7 @@
     "three": "^0.186.1"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.0",
     "@types/node": "^24.19.2",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",

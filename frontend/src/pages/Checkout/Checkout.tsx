@@ -144,7 +144,7 @@ function CheckoutPage() {
   }
 
   async function handleApplyPromoCode() {
-    if (isCheckingPromo) return;
+    if (!ready || isCheckingPromo || isSubmitting) return;
     setPromoError('');
     setAppliedPromo(null);
     setIsCheckingPromo(true);
@@ -176,6 +176,7 @@ function CheckoutPage() {
 
   async function submitApplication(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (isCheckingPromo || isSubmitting) return;
     const nextErrors = Object.fromEntries(
       (Object.keys(FIELD_LABELS) as ContactField[]).map(field => [field, validateContact(field, contact[field])]),
     ) as Partial<Record<ContactField, string>>;
@@ -205,7 +206,8 @@ function CheckoutPage() {
         color: configuredCar?.selection.find(option => option.optionGroup === 'paint')?.name ?? '',
         selectedOptions: configuredCar?.selection.map(option => option.name) ?? [],
         selectedOptionIds: configuredCar?.selection.map(option => option.id),
-        totalPrice: finalTotal,
+        totalPrice: total,
+        promoCode: appliedPromo?.code,
         paymentMethod,
         contactName: contact.name.trim(),
         contactPhone: contact.phone.trim(),
@@ -267,6 +269,7 @@ function CheckoutPage() {
                     type="text"
                     placeholder="Введіть промокод"
                     value={promoCode}
+                    disabled={isCheckingPromo || isSubmitting}
                     aria-invalid={Boolean(promoError)}
                     aria-describedby={promoError ? 'checkout-promo-error' : undefined}
                     onChange={event => {
@@ -283,7 +286,7 @@ function CheckoutPage() {
                   <button
                     type="button"
                     className="checkout-promo-apply"
-                    disabled={isCheckingPromo || !ready}
+                    disabled={isCheckingPromo || isSubmitting || !ready}
                     onClick={() => void handleApplyPromoCode()}
                   >
                     {isCheckingPromo ? 'Перевірка…' : 'Застосувати'}
@@ -335,7 +338,7 @@ function CheckoutPage() {
             </div>
 
             {submitMessage && <p className="checkout-message" role="status">{submitMessage}</p>}
-            <button type="submit" className="checkout-primary checkout-submit" disabled={isSubmitting || !ready || Boolean(carError)}>
+            <button type="submit" className="checkout-primary checkout-submit" disabled={isSubmitting || isCheckingPromo || !ready || Boolean(carError)}>
               {isSubmitting ? 'Надсилаємо заявку…' : 'Підтвердити та надіслати заявку'}
             </button>
           </form>

@@ -1,5 +1,44 @@
 # Testing Log
 
+## Automated tests (AQA)
+
+The live suite starts Vite on `http://localhost:3000` and sends requests directly to the project API on Heroku. It opens the real catalog and checkout, reads test-drive availability, checks an unknown promo code and verifies that guest access to protected lists is denied. These checks require Internet access and do not change shared records.
+
+From `frontend`, with Node.js 22.12 or newer:
+
+```sh
+npm ci
+npx playwright install chromium --only-shell
+npm run test:aqa
+```
+
+Open the HTML report with `npx playwright show-report`. Run `npm run test:aqa:demo` for the offline demo with API fixtures. The terminal and report identify the project used. If port 3000 is busy, set `AQA_FRONTEND_URL=http://localhost:5173` and free that port before running. Both origins are allowed by Heroku.
+
+### Protected and write scenarios
+
+Set the relevant variables in the terminal before running `npm run test:aqa`. Missing prerequisites are listed as skipped cases. Session tokens must come from the selected backend. Keep them out of Git and reports.
+
+| Variable | Purpose |
+| --- | --- |
+| `AQA_API_URL` | Override Heroku with the origin of an isolated Spring Boot instance backed by a test PostgreSQL database. Apply Flyway migrations and seed an active catalog trim. |
+| `AQA_ADMIN_TOKEN`, `AQA_CLIENT_TOKEN` | Supply actual access tokens for test accounts. The suite verifies each role using `/api/users/me`. |
+| `AQA_VALID_PROMO_CODE`, `AQA_EXPIRED_PROMO_CODE` | Supply existing active and expired codes for the corresponding checkout checks. |
+| `AQA_ALLOW_WRITES=1` | Enable creating orders and promos and updating status only on an explicitly selected test API. The shared Heroku origin always excludes writes. Use a disposable database. The API does not expose test order deletion. |
+| `AQA_ORDER_ID`, `AQA_TEST_DRIVE_ID` | Use an order in `new` and a booking in `PENDING`, both owned by the test client. Seed fresh records before rerunning these status checks. Run `LIVE-TD-02` on an empty database before seeding bookings. |
+| `AQA_MAILPIT_URL` | Optional Mailpit HTTP origin. Connect Spring Boot to the same instance's SMTP port. The status test verifies the recipient, subject and status of both newly delivered messages. |
+
+With a valid code configured, `LIVE-PROMO-01` checks that checkout shows the discounted total and restores the original total when the code is cleared. Run `npm run test:aqa:live-regressions` to verify that checkout sends `orderAmount` for validation and `promoCode` when creating an order. The order test also checks that the server saves the discounted total and requires a writable test API. Both contract checks also have fixture versions under `npm run test:aqa:regressions`.
+
+On 2026-12-16, `LIVE-PROMO-01`, `LIVE-PROMO-API-01` and `LIVE-PROMO-API-02` passed against a Spring Boot test instance backed by PostgreSQL. The checks verified the displayed discount, the original total after removing the code and the discounted total saved with the order.
+
+For the Java notification and promo code checks, use JDK 21 and run from `backend`:
+
+```powershell
+.\mvnw.cmd "-Dtest=StatusNotificationTest,PromoCodeWorkflowTest" test
+```
+
+On macOS or Linux use `./mvnw -Dtest=StatusNotificationTest,PromoCodeWorkflowTest test`. These tests call the actual order, test drive, promo code and mail services with mocked repositories and mail sender. Actual delivery and persistence in PostgreSQL require an integration environment.
+
 ## Environment & Global Preconditions
 - **Frontend:** React + TypeScript (`http://localhost:5173`)
 - **Backend:** Spring Boot (`https://nakatay-backend-api-a91c65d785b6.herokuapp.com` / `http://localhost:8080`)

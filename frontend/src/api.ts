@@ -356,6 +356,7 @@ export interface CustomerOrder {
 
 export interface CreateOrderRequest {
   selectedOptionIds?: number[];
+  promoCode?: string;
   carId: number | null;
   vehicleName: string;
   year: number | null;
@@ -971,8 +972,7 @@ export async function validatePromoCode(
     headers,
     body: JSON.stringify({
       code: normalizedCode,
-      amount: orderAmount,
-      totalPrice: orderAmount,
+      orderAmount,
     }),
   });
 

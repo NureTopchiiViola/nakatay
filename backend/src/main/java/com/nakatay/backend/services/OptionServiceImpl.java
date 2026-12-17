@@ -2,6 +2,7 @@ package com.nakatay.backend.services;
 
 import com.nakatay.backend.dto.request.ConfigRequest;
 import com.nakatay.backend.dto.request.PriceRequest;
+import com.nakatay.backend.dto.request.SaveOptionRequest;
 import com.nakatay.backend.dto.response.ConfigResponse;
 import com.nakatay.backend.dto.response.ConfiguratorSession;
 import com.nakatay.backend.common.exception.ResourceNotFoundException;
@@ -9,14 +10,17 @@ import com.nakatay.backend.dto.response.OptionDto;
 import com.nakatay.backend.dto.response.PriceResponse;
 import com.nakatay.backend.models.CarTrim;
 import com.nakatay.backend.models.Option;
+import com.nakatay.backend.models.Role;
 import com.nakatay.backend.models.SavedConfig;
 import com.nakatay.backend.models.User;
 import com.nakatay.backend.repositories.CarTrimRepository;
 import com.nakatay.backend.repositories.ConfigRepository;
 import com.nakatay.backend.repositories.OptionRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.util.HashSet;
@@ -30,6 +34,38 @@ public class OptionServiceImpl implements OptionService {
     private final ConfigRepository savedConfigRepository;
     private final CarTrimRepository carTrimRepository;
     private final ConfigurationPricing pricing;
+
+    @Override
+    @Transactional
+    public OptionDto createOption(User currentUser, SaveOptionRequest request) {
+        requireAdmin(currentUser);
+        validateOptionRequest(request);
+
+        Option option = new Option();
+        applyOptionRequest(option, request);
+        return mapToOptionDto(optionRepository.save(option));
+    }
+
+    @Override
+    @Transactional
+    public OptionDto updateOption(User currentUser, Long optionId, SaveOptionRequest request) {
+        requireAdmin(currentUser);
+        Option option = optionRepository.findById(optionId)
+                .orElseThrow(() -> new ResourceNotFoundException("Опцію не знайдено"));
+        validateOptionRequest(request);
+
+        applyOptionRequest(option, request);
+        return mapToOptionDto(optionRepository.save(option));
+    }
+
+    @Override
+    @Transactional
+    public void deleteOption(User currentUser, Long optionId) {
+        requireAdmin(currentUser);
+        Option option = optionRepository.findById(optionId)
+                .orElseThrow(() -> new ResourceNotFoundException("Опцію не знайдено"));
+        optionRepository.delete(option);
+    }
 
     @Override
     @Transactional(readOnly = true)
@@ -161,6 +197,38 @@ public class OptionServiceImpl implements OptionService {
     private BigDecimal calculateTrimBasePrice(CarTrim trim) {
         return trim.getCarModel().getBasePrice()
                 .add(trim.getPriceModifier() != null ? trim.getPriceModifier() : BigDecimal.ZERO);
+    }
+
+    private void validateOptionRequest(SaveOptionRequest request) {
+        if (request == null
+                || request.carTrimId() == null
+                || request.category() == null || request.category().isBlank()
+                || request.name() == null || request.name().isBlank()
+                || request.priceModifier() == null) {
+            throw new IllegalArgumentException("Комплектація, категорія, назва та ціна опції є обов'язковими");
+        }
+    }
+
+    private void applyOptionRequest(Option option, SaveOptionRequest request) {
+        CarTrim trim = carTrimRepository.findById(request.carTrimId())
+                .orElseThrow(() -> new ResourceNotFoundException("Комплектацію не знайдено"));
+        option.setCarTrim(trim);
+        option.setCategory(request.category().trim());
+        option.setSubCategory(request.subCategory());
+        option.setName(request.name().trim());
+        option.setPriceModifier(request.priceModifier());
+        option.setAssetUrl(request.assetUrl());
+        option.setAvailable(request.isAvailable() == null || request.isAvailable());
+        option.setOptionGroup(request.optionGroup());
+        option.setVisualCode(request.visualCode());
+        option.setFactoryDefault(Boolean.TRUE.equals(request.factoryDefault()));
+        option.setRequiredVisualCode(request.requiredVisualCode());
+    }
+
+    private void requireAdmin(User user) {
+        if (user == null || user.getRole() != Role.ADMIN) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Доступ лише для адміністратора");
+        }
     }
 
     private String generateUniqueShareCode() {

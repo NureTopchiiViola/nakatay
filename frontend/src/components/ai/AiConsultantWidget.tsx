@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { sendAiChat, type AiChatHistoryItem } from '../../api';
 import './AiConsultantWidget.css';
 
@@ -13,6 +14,11 @@ export const AiConsultantWidget: React.FC<AiConsultantWidgetProps> = ({
   currentCarId = null,
   currentTrimId = null,
 }) => {
+  const { pathname } = useLocation();
+  const carRouteMatch = /^\/cars\/(\d+)\/?$/.exec(pathname);
+  const routeTrimId = carRouteMatch ? Number(carRouteMatch[1]) : null;
+  const activeTrimId = currentTrimId
+    ?? (routeTrimId !== null && Number.isSafeInteger(routeTrimId) ? routeTrimId : null);
   const [isOpen, setIsOpen] = useState(false);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -42,7 +48,7 @@ export const AiConsultantWidget: React.FC<AiConsultantWidgetProps> = ({
         message: trimmed,
         history: historyPayload,
         currentCarId,
-        currentTrimId,
+        currentTrimId: activeTrimId,
       });
 
       setMessages((prev) => [

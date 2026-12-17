@@ -6,16 +6,21 @@ import com.nakatay.backend.dto.request.CarFilterParams;
 import com.nakatay.backend.dto.response.CarListItemResponse;
 import com.nakatay.backend.dto.response.CarTrimDto;
 import com.nakatay.backend.common.exception.ResourceNotFoundException;
+import com.nakatay.backend.repositories.CarMediaRepository;
 import com.nakatay.backend.utils.CarSearchSpecifications;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 @Service
 @RequiredArgsConstructor
 public class CarServiceImpl implements CarService{
     private final CarTrimRepository carTrimRepository;
+    private final CarMediaRepository carMediaRepository;
 
     @Override
     public CarTrimDto getCarById(Long trimId) {
@@ -43,6 +48,13 @@ public class CarServiceImpl implements CarService{
     @Override
     public Page<CarListItemResponse> searchCars(CarFilterParams filter, Pageable pageable) {
         Page<CarTrim> trimPage = carTrimRepository.findAll(CarSearchSpecifications.withFilters(filter), pageable);
+        Map<Long, String> primaryImagesByTrimId = new LinkedHashMap<>();
+        if (!trimPage.isEmpty()) {
+            carMediaRepository.findOrderedByTrimIds(
+                            trimPage.getContent().stream().map(CarTrim::getId).toList())
+                    .forEach(media -> primaryImagesByTrimId.putIfAbsent(
+                            media.getCarTrim().getId(), media.getImageUrl()));
+        }
 
         return trimPage.map(trim -> new CarListItemResponse(
                 trim.getId(),
@@ -51,7 +63,7 @@ public class CarServiceImpl implements CarService{
                 trim.getEngine(),
                 trim.getTransmission(),
                 trim.getCarModel().getBasePrice().add(trim.getPriceModifier()),
-                trim.getCarModel().getMainImageUrl()
+                primaryImagesByTrimId.getOrDefault(trim.getId(), trim.getCarModel().getMainImageUrl())
         ));
     }
 }

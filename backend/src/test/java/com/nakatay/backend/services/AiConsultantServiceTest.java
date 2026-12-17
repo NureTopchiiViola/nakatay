@@ -1,6 +1,7 @@
 package com.nakatay.backend.services;
 
 import com.nakatay.backend.dto.request.AiChatRequest;
+import com.nakatay.backend.dto.response.AiChatResponse;
 import com.nakatay.backend.models.CarModel;
 import com.nakatay.backend.models.CarTrim;
 import com.nakatay.backend.models.Option;
@@ -12,6 +13,7 @@ import org.mockito.ArgumentCaptor;
 import java.math.BigDecimal;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -86,6 +88,35 @@ class AiConsultantServiceTest {
         service.chat(new AiChatRequest("Порадь авто", List.of(), null, null));
 
         verify(options, never()).findAvailableByCarTrimIds(anyList());
+    }
+
+    @Test
+    void mapsRecommendedTrimIdsToStructuredCatalogData() {
+        CarModel model = model(20L, "BMW", "M4");
+        model.setMainImageUrl("https://images.example/main.jpg");
+        CarTrim trim = trim(100L, model, "Competition");
+        trim.setYear(2025);
+        trim.setPriceModifier(new BigDecimal("15000"));
+        trim.setGalleryUrls(List.of("https://images.example/gallery.jpg"));
+        CarTrim otherTrim = trim(101L, model, "Base");
+        when(trims.findAll()).thenReturn(List.of(trim, otherTrim));
+        when(geminiClient.generateAdvice(anyString(), anyList()))
+                .thenReturn(new GeminiClient.GeminiStructuredReply("Рекомендація", List.of(100L, 999L, 100L, 101L)));
+
+        AiChatResponse response = service.chat(new AiChatRequest("Порадь авто", List.of(), null, null));
+
+        assertEquals("Рекомендація", response.reply());
+        assertEquals(2, response.recommendedCars().size());
+        AiChatResponse.RecommendedCarDto recommendation = response.recommendedCars().get(0);
+        assertEquals(20L, recommendation.id());
+        assertEquals(100L, recommendation.trimId());
+        assertEquals("BMW M4 (Competition)", recommendation.title());
+        assertEquals(new BigDecimal("115000"), recommendation.price());
+        assertEquals("https://images.example/gallery.jpg", recommendation.imageUrl());
+        assertEquals(2025, recommendation.year());
+        assertEquals("COUPE", recommendation.bodyType());
+        assertEquals("3.0L", recommendation.engine());
+        assertEquals("AUTOMATIC", recommendation.transmission());
     }
 
     private CarModel model(Long id, String brand, String name) {

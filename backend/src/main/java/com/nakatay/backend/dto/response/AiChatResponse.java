@@ -13,6 +13,8 @@ public record AiChatResponse(
             String title,
             BigDecimal price,
             String imageUrl,
+            Integer year,
+            String bodyType,
             String engine,
             String transmission
     ) {}

@@ -1037,6 +1037,8 @@ export interface AiRecommendedCar {
   title: string;
   price: number;
   imageUrl: string | null;
+  year: number | null;
+  bodyType: string;
   engine: string;
   transmission: string;
 }

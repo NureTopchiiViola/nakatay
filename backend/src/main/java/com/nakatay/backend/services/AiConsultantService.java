@@ -271,6 +271,8 @@ public class AiConsultantService {
                 title,
                 calculateTrimPrice(trim),
                 imageUrl,
+                trim.getYear(),
+                model.getBodyType(),
                 trim.getEngine(),
                 trim.getTransmission()
         );

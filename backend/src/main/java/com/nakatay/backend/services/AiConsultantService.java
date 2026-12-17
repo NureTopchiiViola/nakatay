@@ -7,7 +7,9 @@ import com.nakatay.backend.dto.response.AiChatResponse;
 import com.nakatay.backend.dto.response.AiChatResponse.RecommendedCarDto;
 import com.nakatay.backend.models.CarModel;
 import com.nakatay.backend.models.CarTrim;
+import com.nakatay.backend.models.Option;
 import com.nakatay.backend.repositories.CarTrimRepository;
+import com.nakatay.backend.repositories.OptionRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -16,6 +18,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -29,6 +32,7 @@ import java.util.stream.Collectors;
 public class AiConsultantService {
 
     private final CarTrimRepository carTrimRepository;
+    private final OptionRepository optionRepository;
     private final GeminiClient geminiClient;
 
     private static final int MAX_MESSAGE_LENGTH = 1000;
@@ -101,15 +105,13 @@ public class AiConsultantService {
         }
 
         if (currentCarId != null || currentTrimId != null) {
-            List<CarTrim> contextTrims = trims.stream()
-                    .filter(t -> (currentTrimId != null && Objects.equals(t.getId(), currentTrimId))
-                            || (currentCarId != null && Objects.equals(t.getCarModel().getId(), currentCarId)))
-                    .toList();
+            List<CarTrim> contextTrims = findContextTrims(trims, currentCarId, currentTrimId);
 
             if (!contextTrims.isEmpty()) {
                 CarModel contextModel = contextTrims.get(0).getCarModel();
                 sb.append(String.format(
-                        "%nКОНТЕКСТ ПОТОЧНОЇ ПЕРЕГЛЯНУТОЇ МОДЕЛІ (%s %s, кузов: %s, базова ціна: %s ₴):%n",
+                        "%nКОНТЕКСТ ПОТОЧНОЇ ПЕРЕГЛЯНУТОЇ МОДЕЛІ (modelId=%d, %s %s, кузов: %s, базова ціна: %s ₴):%n",
+                        contextModel.getId(),
                         safe(contextModel.getBrand()),
                         safe(contextModel.getModelName()),
                         safe(contextModel.getBodyType()),
@@ -118,24 +120,82 @@ public class AiConsultantService {
                 if (contextModel.getDescription() != null && !contextModel.getDescription().isBlank()) {
                     sb.append("Опис моделі: ").append(contextModel.getDescription().trim()).append("\n");
                 }
+
+                List<Long> contextTrimIds = contextTrims.stream().map(CarTrim::getId).toList();
+                Map<Long, List<Option>> availableOptionsByTrimId =
+                        optionRepository.findAvailableByCarTrimIds(contextTrimIds).stream()
+                                .collect(Collectors.groupingBy(
+                                        option -> option.getCarTrim().getId(),
+                                        LinkedHashMap::new,
+                                        Collectors.toList()
+                                ));
+
                 for (CarTrim ct : contextTrims) {
                     BigDecimal ctPrice = calculateTrimPrice(ct);
                     sb.append(String.format(
-                            "* trimId=%d (%s): ціна %s ₴ (модифікатор %s ₴), рік %s, двигун %s, КПП %s%n",
+                            "* trimId=%d (%s): ціна %s ₴ (модифікатор %s ₴), рік %s, двигун %s, КПП %s, visualizerKey=%s%n",
                             ct.getId(),
                             safe(ct.getTrimName()),
                             ctPrice != null ? ctPrice.toPlainString() : "—",
                             ct.getPriceModifier() != null ? ct.getPriceModifier().toPlainString() : "0",
                             ct.getYear() != null ? ct.getYear() : "—",
                             safe(ct.getEngine()),
-                            safe(ct.getTransmission())
+                            safe(ct.getTransmission()),
+                            safe(ct.getVisualizerKey())
                     ));
+                    if (Objects.equals(ct.getId(), currentTrimId)) {
+                        sb.append("  Це поточна відкрита комплектація.\n");
+                    }
+
+                    List<Option> options = availableOptionsByTrimId.getOrDefault(ct.getId(), List.of());
+                    if (options.isEmpty()) {
+                        sb.append("  Доступні опції: немає\n");
+                    } else {
+                        sb.append("  Доступні опції:\n");
+                        for (Option option : options) {
+                            sb.append(String.format(
+                                    "    - optionId=%d | %s | підкатегорія: %s | назва: %s | група: %s | доплата: %s ₴ | visualCode: %s | за замовчуванням: %s | потрібен visualCode пакета: %s%n",
+                                    option.getId(),
+                                    safe(option.getCategory()),
+                                    safe(option.getSubCategory()),
+                                    safe(option.getName()),
+                                    safe(option.getOptionGroup()),
+                                    option.getPriceModifier() != null
+                                            ? option.getPriceModifier().toPlainString() : "—",
+                                    safe(option.getVisualCode()),
+                                    option.isFactoryDefault() ? "так" : "ні",
+                                    safe(option.getRequiredVisualCode())
+                            ));
+                        }
+                    }
                 }
-                sb.append("Якщо користувач запитує «чим ця комплектація відрізняється від базової?» або про характеристики цього авто — порівняй комплектації саме цієї моделі.\n");
+                sb.append("Для запитань про комплектацію рекомендуй лише наведені доступні опції; не вигадуй ціну чи сумісність. Якщо користувач запитує «чим ця комплектація відрізняється від базової?» або про характеристики цього авто — порівняй комплектації саме цієї моделі.\n");
             }
         }
 
         return sb.toString();
+    }
+
+    private List<CarTrim> findContextTrims(List<CarTrim> trims, Long currentCarId, Long currentTrimId) {
+        Long contextModelId = currentCarId;
+        if (currentTrimId != null) {
+            contextModelId = trims.stream()
+                    .filter(trim -> Objects.equals(trim.getId(), currentTrimId))
+                    .map(CarTrim::getCarModel)
+                    .filter(Objects::nonNull)
+                    .map(CarModel::getId)
+                    .findFirst()
+                    .orElse(contextModelId);
+        }
+        if (contextModelId == null) {
+            return List.of();
+        }
+
+        Long modelId = contextModelId;
+        return trims.stream()
+                .filter(trim -> trim.getCarModel() != null
+                        && Objects.equals(trim.getCarModel().getId(), modelId))
+                .toList();
     }
 
     private List<Content> buildConversationContents(AiChatRequest request) {

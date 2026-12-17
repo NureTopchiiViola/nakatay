@@ -19,7 +19,7 @@ public interface CarTrimRepository extends JpaRepository<CarTrim, Long>, JpaSpec
     @Query("SELECT t FROM CarTrim t WHERE t.id = :id")
     Optional<CarTrim> findByIdForUpdate(@Param("id") Long id);
 
-    @Query("SELECT t FROM CarTrim t JOIN FETCH t.carModel m LEFT JOIN FETCH t.galleryUrls WHERE t.id = :id")
+    @Query("SELECT DISTINCT t FROM CarTrim t JOIN FETCH t.carModel m LEFT JOIN FETCH t.media WHERE t.id = :id")
     Optional<CarTrim> findByIdWithModel(@Param("id") Long id);
 
     /* ======================== deprecated ======================

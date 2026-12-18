@@ -1,11 +1,22 @@
 import React, { useState } from 'react';
-import { useLocation } from 'react-router-dom';
-import { sendAiChat, type AiChatHistoryItem } from '../../api';
+import { Link, useLocation } from 'react-router-dom';
+import { MdDirectionsCarFilled } from 'react-icons/md';
+import {
+  formatCarPrice,
+  getCarImageUrl,
+  sendAiChat,
+  type AiChatHistoryItem,
+  type AiRecommendedCar,
+} from '../../api';
 import './AiConsultantWidget.css';
 
 interface AiConsultantWidgetProps {
   currentCarId?: number | null;
   currentTrimId?: number | null;
+}
+
+interface ChatMessage extends AiChatHistoryItem {
+  recommendedCars?: AiRecommendedCar[];
 }
 
 const MAX_HISTORY_TURNS = 6;
@@ -23,7 +34,7 @@ export const AiConsultantWidget: React.FC<AiConsultantWidgetProps> = ({
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [messages, setMessages] = useState<AiChatHistoryItem[]>([
+  const [messages, setMessages] = useState<ChatMessage[]>([
     {
       role: 'assistant',
       content: 'Привіт! Я AI-консультант NAKATAY. Підкажу з вибором авто або комплектації.',
@@ -35,8 +46,10 @@ export const AiConsultantWidget: React.FC<AiConsultantWidgetProps> = ({
     const trimmed = input.trim();
     if (!trimmed || isLoading) return;
 
-    const nextMessages: AiChatHistoryItem[] = [...messages, { role: 'user', content: trimmed }];
-    const historyPayload = nextMessages.slice(-MAX_HISTORY_TURNS);
+    const nextMessages: ChatMessage[] = [...messages, { role: 'user', content: trimmed }];
+    const historyPayload: AiChatHistoryItem[] = nextMessages
+      .slice(-MAX_HISTORY_TURNS)
+      .map(({ role, content }) => ({ role, content }));
 
     setMessages(nextMessages);
     setInput('');
@@ -56,8 +69,10 @@ export const AiConsultantWidget: React.FC<AiConsultantWidgetProps> = ({
         {
           role: 'assistant',
           content: data.reply.trim() || 'Не вдалося сформувати відповідь.',
+          recommendedCars: data.recommendedCars,
         },
       ]);
+          
     } catch (err) {
       setError(err instanceof Error ? err.message : "Помилка з'єднання з сервером");
     } finally {
@@ -85,9 +100,57 @@ export const AiConsultantWidget: React.FC<AiConsultantWidgetProps> = ({
             {messages.map((msg, idx) => (
               <div
                 key={idx}
-                className={`ai-widget__message ai-widget__message--${msg.role}`}
+                className={`ai-widget__message-group ai-widget__message-group--${msg.role}`}
               >
-                {msg.content}
+                <div className={`ai-widget__message ai-widget__message--${msg.role}`}>
+                  {msg.content}
+                </div>
+
+                {msg.role === 'assistant' && msg.recommendedCars && msg.recommendedCars.length > 0 && (
+                  <div className="ai-widget__cars" aria-label="Рекомендовані автомобілі">
+                    {msg.recommendedCars.map((car) => {
+                      const imageUrl = getCarImageUrl(car.imageUrl);
+                      const carLink = `/cars/${car.id}`;
+                      const configLink = `/create?carId=${car.id}`;
+
+                      return (
+                        <article key={`${car.id}-${car.trimId}`} className="ai-car-card">
+                          <div className="ai-car-card__image">
+                            {imageUrl ? (
+                              <img src={imageUrl} alt={car.title} loading="lazy" />
+                            ) : (
+                              <MdDirectionsCarFilled aria-hidden="true" />
+                            )}
+                          </div>
+
+                          <div className="ai-car-card__body">
+                            <h4 className="ai-car-card__title" title={car.title}>
+                              {car.title}
+                            </h4>
+                            <p className="ai-car-card__price">{formatCarPrice(car.price)}</p>
+
+                            <div className="ai-car-card__actions">
+                              <Link
+                                to={carLink}
+                                className="ai-car-card__btn ai-car-card__btn--secondary"
+                                onClick={() => setIsOpen(false)}
+                              >
+                                Детальніше
+                              </Link>
+                              <Link
+                                to={configLink}
+                                className="ai-car-card__btn ai-car-card__btn--primary"
+                                onClick={() => setIsOpen(false)}
+                              >
+                                Конфігуратор
+                              </Link>
+                            </div>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             ))}
 

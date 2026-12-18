@@ -14,6 +14,7 @@ import { Profile } from './pages/Profile/Profile';
 import { Favorites } from './pages/Favorites/Favorites';
 import { FavoritesProvider } from './context/FavoritesContext';
 import { AuthModalProvider } from './context/AuthModalProvider';
+import { ChatContextProvider } from './context/ChatContext';
 import { Applications } from './pages/Applications/Applications';
 import { TestDrive } from './pages/TestDrive/TestDrive';
 import AiConsultantWidget from './components/ai/AiConsultantWidget';
@@ -24,65 +25,55 @@ export default function App() {
       <FavoritesProvider>
         <CarComparisonProvider>
           <Router>
-            <div className="app-layout">
-              <Header />
-            
-              <main className="main-content">
-                <Routes>
-                  <Route path="/" element={<Catalog />} />
-                  <Route path="/cars/:id" element={<CarDetails />} />
-                  <Route path="/compare" element={<CarComparison />} />
-                  <Route path="/create" element={<Configurator />} />
-                  <Route path="/checkout" element={<Checkout />} />
-                  <Route path="/order/:id" element={<Checkout />} />
-                  <Route
-                    path="/orders"
-                    element={<Navigate to="/profile?tab=orders" replace />}
-                  />
-                  <Route
-                    path="/favorites"
-                    element={<ProtectedRoute><Favorites /></ProtectedRoute>}
-                  />
+            <ChatContextProvider>
+              <div className="app-layout">
+                <Header />
 
-                  <Route 
-                    path="/profile" 
-                    element={
-                      <ProtectedRoute>
-                        <Profile />
-                      </ProtectedRoute>
-                    } 
-                  />
+                <main className="main-content">
+                  <Routes>
+                    <Route path="/" element={<Catalog />} />
+                    <Route path="/cars/:id" element={<CarDetails />} />
+                    <Route path="/compare" element={<CarComparison />} />
+                    <Route path="/create" element={<Configurator />} />
+                    <Route path="/checkout" element={<Checkout />} />
+                    <Route path="/order/:id" element={<Checkout />} />
+                    <Route
+                      path="/orders"
+                      element={<Navigate to="/profile?tab=orders" replace />}
+                    />
+                    <Route
+                      path="/favorites"
+                      element={<ProtectedRoute><Favorites /></ProtectedRoute>}
+                    />
 
-                  <Route 
-                    path="/admin" 
-                    element={
-                      <ProtectedRoute requiredRole="ADMIN">
-                        <Applications />
-                      </ProtectedRoute>
-                    } 
-                  />
+                    <Route
+                      path="/profile"
+                      element={
+                        <ProtectedRoute>
+                          <Profile />
+                        </ProtectedRoute>
+                      }
+                    />
 
-                  <Route 
-                    path="/test-drive" 
-                    element={
-                      <TestDrive />
-                    } 
-                  />
+                    <Route
+                      path="/admin"
+                      element={
+                        <ProtectedRoute requiredRole="ADMIN">
+                          <Applications />
+                        </ProtectedRoute>
+                      }
+                    />
 
-                  <Route 
-                    path="/test-drive/:id" 
-                    element={
-                      <TestDrive />
-                    } 
-                  />
+                    <Route path="/test-drive" element={<TestDrive />} />
+                    <Route path="/test-drive/:id" element={<TestDrive />} />
+                    <Route path="*" element={<NotFound />} />
+                  </Routes>
+                </main>
 
-                  <Route path="*" element={<NotFound />} />
-                </Routes>
-              </main>
-
-              <Footer />
-              <AiConsultantWidget />
-            </div>
+                <Footer />
+                <AiConsultantWidget />
+              </div>
+            </ChatContextProvider>
           </Router>
         </CarComparisonProvider>
       </FavoritesProvider>

@@ -1084,7 +1084,6 @@ export async function sendAiChat(
         message = errBody.error.trim();
       }
     } catch {
-      // Ignore non-JSON error bodies
     }
     throw new Error(message);
   }
@@ -1095,3 +1094,146 @@ export async function sendAiChat(
     recommendedCars: Array.isArray(data.recommendedCars) ? data.recommendedCars : [],
   };
 }
+
+export type ConfiguratorOptionCategory = 'EXTERIOR' | 'INTERIOR' | 'PACKAGES' | 'OPTIONS';
+
+export interface AdminOptionItem {
+  id: number;
+  category: string;
+  subCategory: string | null;
+  name: string;
+  priceModifier: number;
+  assetUrl: string | null;
+  isAvailable: boolean;
+  optionGroup: string | null;
+  visualCode: string | null;
+  factoryDefault: boolean;
+  requiredVisualCode: string | null;
+}
+
+export interface SaveAdminOptionPayload {
+  carTrimId: number;
+  category: ConfiguratorOptionCategory | string;
+  subCategory?: string | null;
+  name: string;
+  priceModifier: number;
+  assetUrl?: string | null;
+  isAvailable?: boolean;
+  optionGroup?: string | null;
+  visualCode?: string | null;
+  factoryDefault?: boolean;
+  requiredVisualCode?: string | null;
+}
+
+export async function fetchConfiguratorSessionOptions(
+  trimId: number,
+  signal?: AbortSignal,
+): Promise<{ trimId: number; title: string; options: AdminOptionItem[] }> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/configurator/session?trimId=${encodeURIComponent(String(trimId))}`,
+    {
+      signal,
+      headers: { Accept: 'application/json' },
+    },
+  );
+
+  if (!response.ok) {
+    throw new Error(`Не вдалося завантажити опції комплектації (${response.status})`);
+  }
+
+  const data = await response.json() as {
+    trimId: number;
+    title: string;
+    options?: AdminOptionItem[];
+  };
+
+  return {
+    trimId: data.trimId,
+    title: data.title,
+    options: Array.isArray(data.options) ? data.options : [],
+  };
+}
+
+export async function createAdminOption(payload: SaveAdminOptionPayload): Promise<AdminOptionItem> {
+  const response = await fetch(`${API_BASE_URL}/api/admin/options`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${getAccessToken()}`,
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+  });
+
+  if (response.status === 401 || response.status === 403) {
+    throw new Error('Unauthorized');
+  }
+  if (!response.ok) {
+    let message = `Не вдалося створити опцію (${response.status})`;
+    try {
+      const errBody = await response.json() as { message?: string; error?: string };
+      if (errBody.message) message = errBody.message;
+      else if (errBody.error) message = errBody.error;
+    } catch {
+    }
+    throw new Error(message);
+  }
+
+  return await response.json() as AdminOptionItem;
+}
+
+export async function updateAdminOption(
+  optionId: number,
+  payload: SaveAdminOptionPayload,
+): Promise<AdminOptionItem> {
+  const response = await fetch(`${API_BASE_URL}/api/admin/options/${optionId}`, {
+    method: 'PUT',
+    headers: {
+      Authorization: `Bearer ${getAccessToken()}`,
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+  });
+
+  if (response.status === 401 || response.status === 403) {
+    throw new Error('Unauthorized');
+  }
+  if (!response.ok) {
+    let message = `Не вдалося оновити опцію (${response.status})`;
+    try {
+      const errBody = await response.json() as { message?: string; error?: string };
+      if (errBody.message) message = errBody.message;
+      else if (errBody.error) message = errBody.error;
+    } catch {
+    }
+    throw new Error(message);
+  }
+
+  return await response.json() as AdminOptionItem;
+}
+
+export async function deleteAdminOption(optionId: number): Promise<void> {
+  const response = await fetch(`${API_BASE_URL}/api/admin/options/${optionId}`, {
+    method: 'DELETE',
+    headers: {
+      Authorization: `Bearer ${getAccessToken()}`,
+      Accept: 'application/json',
+    },
+  });
+
+  if (response.status === 401 || response.status === 403) {
+    throw new Error('Unauthorized');
+  }
+  if (!response.ok) {
+    let message = `Не вдалося видалити опцію (${response.status})`;
+    try {
+      const errBody = await response.json() as { message?: string; error?: string };
+      if (errBody.message) message = errBody.message;
+      else if (errBody.error) message = errBody.error;
+    } catch {
+    }
+    throw new Error(message);
+  }
+}
+

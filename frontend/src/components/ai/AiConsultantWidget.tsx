@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { MdDirectionsCarFilled } from 'react-icons/md';
 import {
   formatCarPrice,
@@ -8,6 +8,7 @@ import {
   type AiChatHistoryItem,
   type AiRecommendedCar,
 } from '../../api';
+import { useChatContext } from '../../context/ChatContext';
 import './AiConsultantWidget.css';
 
 interface AiConsultantWidgetProps {
@@ -25,11 +26,10 @@ export const AiConsultantWidget: React.FC<AiConsultantWidgetProps> = ({
   currentCarId = null,
   currentTrimId = null,
 }) => {
-  const { pathname } = useLocation();
-  const carRouteMatch = /^\/cars\/(\d+)\/?$/.exec(pathname);
-  const routeTrimId = carRouteMatch ? Number(carRouteMatch[1]) : null;
-  const activeTrimId = currentTrimId
-    ?? (routeTrimId !== null && Number.isSafeInteger(routeTrimId) ? routeTrimId : null);
+  const { context: pageContext } = useChatContext();
+  const effectiveCarId = currentCarId ?? pageContext.carId;
+  const effectiveTrimId = currentTrimId ?? pageContext.trimId;
+
   const [isOpen, setIsOpen] = useState(false);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -60,8 +60,8 @@ export const AiConsultantWidget: React.FC<AiConsultantWidgetProps> = ({
       const data = await sendAiChat({
         message: trimmed,
         history: historyPayload,
-        currentCarId,
-        currentTrimId: activeTrimId,
+        currentCarId: effectiveCarId,
+        currentTrimId: effectiveTrimId,
       });
 
       setMessages((prev) => [
@@ -72,7 +72,6 @@ export const AiConsultantWidget: React.FC<AiConsultantWidgetProps> = ({
           recommendedCars: data.recommendedCars,
         },
       ]);
-          
     } catch (err) {
       setError(err instanceof Error ? err.message : "Помилка з'єднання з сервером");
     } finally {
@@ -85,7 +84,14 @@ export const AiConsultantWidget: React.FC<AiConsultantWidgetProps> = ({
       {isOpen && (
         <div className="ai-widget__panel" role="dialog" aria-label="AI-консультант NAKATAY">
           <div className="ai-widget__header">
-            <h3 className="ai-widget__title">AI-консультант NAKATAY</h3>
+            <div>
+              <h3 className="ai-widget__title">AI-консультант NAKATAY</h3>
+              <span className="ai-widget__context" aria-live="polite">
+                {pageContext.label
+                  ? `Контекст: ${pageContext.label}`
+                  : 'Контекст: загальний каталог'}
+              </span>
+            </div>
             <button
               type="button"
               onClick={() => setIsOpen(false)}

@@ -21,6 +21,10 @@ import {
   updateOrderStatus,
   updatePromoCodeStatus,
   updateTestDriveStatus,
+  createAdminOption,
+  deleteAdminOption,
+  fetchConfiguratorSessionOptions,
+  updateAdminOption,
 } from '../../api';
 import type {
   CustomerOrder,
@@ -29,6 +33,8 @@ import type {
   PromoDiscountType,
   TestDriveStatus,
   UserTestDriveItem,
+  AdminOptionItem,
+  ConfiguratorOptionCategory,
 } from '../../api';
 import './Applications.css';
 import { MediaManager } from './MediaManager';
@@ -48,7 +54,15 @@ const TEST_DRIVE_STATUS_LABELS: Record<TestDriveStatus, string> = {
 };
 
 type SortOrder = 'newest' | 'oldest';
-type AdminTab = 'applications' | 'test-drives' | 'promo-codes' | 'media';
+type AdminTab = 'applications' | 'test-drives' | 'promo-codes' | 'media' | 'options';
+
+interface OptionFormErrors {
+  carTrimId?: string;
+  category?: string;
+  name?: string;
+  priceModifier?: string;
+  submit?: string;
+}
 
 interface PromoFormErrors {
   code?: string;
@@ -175,6 +189,27 @@ export function Applications({ headingLevel = 1 }: { headingLevel?: 1 | 2 } = {}
   const [isCreatingPromo, setIsCreatingPromo] = useState(false);
   const [deactivatingPromoId, setDeactivatingPromoId] = useState<number | null>(null);
 
+  const [optionTrimId, setOptionTrimId] = useState('1');
+  const [optionTrimTitle, setOptionTrimTitle] = useState('');
+  const [optionsList, setOptionsList] = useState<AdminOptionItem[]>([]);
+  const [isLoadingOptions, setIsLoadingOptions] = useState(false);
+  const [optionsError, setOptionsError] = useState('');
+  const [isOptionFormOpen, setIsOptionFormOpen] = useState(false);
+  const [editingOptionId, setEditingOptionId] = useState<number | null>(null);
+  const [optionCategory, setOptionCategory] = useState<ConfiguratorOptionCategory>('OPTIONS');
+  const [optionSubCategory, setOptionSubCategory] = useState('');
+  const [optionName, setOptionName] = useState('');
+  const [optionPrice, setOptionPrice] = useState('');
+  const [optionAssetUrl, setOptionAssetUrl] = useState('');
+  const [optionGroup, setOptionGroup] = useState('extra');
+  const [optionVisualCode, setOptionVisualCode] = useState('');
+  const [optionRequiredVisualCode, setOptionRequiredVisualCode] = useState('');
+  const [optionAvailable, setOptionAvailable] = useState(true);
+  const [optionFactoryDefault, setOptionFactoryDefault] = useState(false);
+  const [optionFormErrors, setOptionFormErrors] = useState<OptionFormErrors>({});
+  const [isSavingOption, setIsSavingOption] = useState(false);
+  const [deletingOptionId, setDeletingOptionId] = useState<number | null>(null);
+
   const sortedApplications = useMemo(() => {
     const direction = sortOrder === 'newest' ? -1 : 1;
     return [...applications].sort(
@@ -258,6 +293,37 @@ export function Applications({ headingLevel = 1 }: { headingLevel?: 1 | 2 } = {}
 
     return () => controller.abort();
   }, [isAdmin, activeTab]);
+
+  const loadOptionsForTrim = async (trimIdNumber: number, signal?: AbortSignal) => {
+  setIsLoadingOptions(true);
+  setOptionsError('');
+  try {
+    const session = await fetchConfiguratorSessionOptions(trimIdNumber, signal);
+    if (signal?.aborted) return;
+    setOptionTrimTitle(session.title);
+    setOptionsList(session.options);
+  } catch (loadError) {
+    if (signal?.aborted) return;
+    setOptionsError(
+      loadError instanceof Error ? loadError.message : 'Не вдалося завантажити опції.',
+    );
+  } finally {
+    if (!signal?.aborted) setIsLoadingOptions(false);
+  }
+};
+
+    useEffect(() => {
+      if (!isAdmin || activeTab !== 'options') return;
+      const parsed = Number(optionTrimId);
+      if (!Number.isInteger(parsed) || parsed <= 0) {
+        setOptionsError('Вкажіть коректний ID комплектації (більше 0).');
+        return;
+      }
+      const controller = new AbortController();
+      void loadOptionsForTrim(parsed, controller.signal);
+      return () => controller.abort();
+    }, [isAdmin, activeTab, optionTrimId]);
+
 
   const handleStatusChange = async (orderId: number, newStatus: OrderStatus) => {
     try {
@@ -376,6 +442,109 @@ export function Applications({ headingLevel = 1 }: { headingLevel?: 1 | 2 } = {}
     }
   };
 
+  const resetOptionForm = () => {
+    setEditingOptionId(null);
+    setOptionCategory('OPTIONS');
+    setOptionSubCategory('');
+    setOptionName('');
+    setOptionPrice('');
+    setOptionAssetUrl('');
+    setOptionGroup('extra');
+    setOptionVisualCode('');
+    setOptionRequiredVisualCode('');
+    setOptionAvailable(true);
+    setOptionFactoryDefault(false);
+    setOptionFormErrors({});
+  };
+
+  const openEditOption = (opt: AdminOptionItem) => {
+    setEditingOptionId(opt.id);
+    setOptionCategory((opt.category as ConfiguratorOptionCategory) || 'OPTIONS');
+    setOptionSubCategory(opt.subCategory ?? '');
+    setOptionName(opt.name);
+    setOptionPrice(String(opt.priceModifier));
+    setOptionAssetUrl(opt.assetUrl ?? '');
+    setOptionGroup(opt.optionGroup ?? 'extra');
+    setOptionVisualCode(opt.visualCode ?? '');
+    setOptionRequiredVisualCode(opt.requiredVisualCode ?? '');
+    setOptionAvailable(opt.isAvailable);
+    setOptionFactoryDefault(opt.factoryDefault);
+    setOptionFormErrors({});
+    setIsOptionFormOpen(true);
+  };
+
+  const validateOptionForm = (): OptionFormErrors => {
+    const errors: OptionFormErrors = {};
+    const trimNum = Number(optionTrimId);
+    if (!Number.isInteger(trimNum) || trimNum <= 0) {
+      errors.carTrimId = 'Вкажіть коректний ID комплектації.';
+    }
+    if (!optionName.trim()) {
+      errors.name = 'Введіть назву опції.';
+    }
+    const price = Number(optionPrice);
+    if (optionPrice.trim() === '' || Number.isNaN(price) || price < 0) {
+      errors.priceModifier = 'Ціна має бути числом 0 або більше.';
+    }
+    return errors;
+  };
+
+  const handleSaveOptionSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const errors = validateOptionForm();
+    if (Object.keys(errors).length > 0) {
+      setOptionFormErrors(errors);
+      return;
+    }
+
+    const payload = {
+      carTrimId: Number(optionTrimId),
+      category: optionCategory,
+      subCategory: optionSubCategory.trim() || null,
+      name: optionName.trim(),
+      priceModifier: Number(optionPrice),
+      assetUrl: optionAssetUrl.trim() || null,
+      optionGroup: optionGroup.trim() || null,
+      visualCode: optionVisualCode.trim() || null,
+      requiredVisualCode: optionRequiredVisualCode.trim() || null,
+      isAvailable: optionAvailable,
+      factoryDefault: optionFactoryDefault,
+    };
+
+    try {
+      setIsSavingOption(true);
+      setOptionFormErrors({});
+      if (editingOptionId !== null) {
+        const updated = await updateAdminOption(editingOptionId, payload);
+        setOptionsList(prev => prev.map(item => (item.id === editingOptionId ? updated : item)));
+      } else {
+        const created = await createAdminOption(payload);
+        setOptionsList(prev => [...prev, created]);
+      }
+      resetOptionForm();
+      setIsOptionFormOpen(false);
+    } catch (err) {
+      setOptionFormErrors({
+        submit: err instanceof Error ? err.message : 'Помилка збереження опції.',
+      });
+    } finally {
+      setIsSavingOption(false);
+    }
+  };
+
+  const handleDeleteOption = async (optionId: number) => {
+    try {
+      setDeletingOptionId(optionId);
+      await deleteAdminOption(optionId);
+      setOptionsList(prev => prev.filter(item => item.id !== optionId));
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Помилка видалення опції');
+    } finally {
+      setDeletingOptionId(null);
+    }
+  };
+
+
   return (
     <section className="applications-page">
       <header className="applications-heading">
@@ -436,6 +605,15 @@ export function Applications({ headingLevel = 1 }: { headingLevel?: 1 | 2 } = {}
             onClick={() => setActiveTab('media')}
           >
             Медіа (2D/3D)
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'options'}
+            className={`admin-tab ${activeTab === 'options' ? 'is-active' : ''}`}
+            onClick={() => setActiveTab('options')}
+          >
+            Опції
           </button>
         </div>
       )}
@@ -702,6 +880,216 @@ export function Applications({ headingLevel = 1 }: { headingLevel?: 1 | 2 } = {}
                     ) : (
             <section className="applications-empty">
               <h2>Промокодів поки немає</h2>
+                </section>
+              )}
+            </>
+            ) : isAdmin && activeTab === 'options' ? (
+        <>
+          <div className="options-toolbar">
+            <div className="options-trim-picker">
+              <label htmlFor="options-trim-id">ID комплектації:</label>
+              <input
+                id="options-trim-id"
+                type="number"
+                min="1"
+                value={optionTrimId}
+                onChange={e => setOptionTrimId(e.target.value)}
+              />
+              {optionTrimTitle && <span className="options-trim-title">{optionTrimTitle}</span>}
+            </div>
+
+            <button
+              type="button"
+              className="promo-add-button"
+              onClick={() => {
+                if (isOptionFormOpen) {
+                  resetOptionForm();
+                  setIsOptionFormOpen(false);
+                } else {
+                  resetOptionForm();
+                  setIsOptionFormOpen(true);
+                }
+              }}
+            >
+              {isOptionFormOpen ? 'Скасувати' : '+ Додати опцію'}
+            </button>
+          </div>
+
+          {isOptionFormOpen && (
+            <form className="promo-form-card" onSubmit={e => void handleSaveOptionSubmit(e)} noValidate>
+              <h2>{editingOptionId !== null ? `Редагування опції #${editingOptionId}` : 'Нова опція'}</h2>
+              {optionFormErrors.submit && (
+                <p className="applications-error" role="alert">{optionFormErrors.submit}</p>
+              )}
+
+              <div className="options-form-grid">
+                <div className="promo-field">
+                  <label htmlFor="opt-name">Назва *</label>
+                  <input
+                    id="opt-name"
+                    type="text"
+                    value={optionName}
+                    onChange={e => setOptionName(e.target.value)}
+                  />
+                  {optionFormErrors.name && <span className="promo-field-error">{optionFormErrors.name}</span>}
+                </div>
+
+                <div className="promo-field">
+                  <label htmlFor="opt-category">Категорія *</label>
+                  <select
+                    id="opt-category"
+                    value={optionCategory}
+                    onChange={e => setOptionCategory(e.target.value as ConfiguratorOptionCategory)}
+                  >
+                    <option value="EXTERIOR">EXTERIOR</option>
+                    <option value="INTERIOR">INTERIOR</option>
+                    <option value="PACKAGES">PACKAGES</option>
+                    <option value="OPTIONS">OPTIONS</option>
+                  </select>
+                </div>
+
+                <div className="promo-field">
+                  <label htmlFor="opt-price">Доплата (₴) *</label>
+                  <input
+                    id="opt-price"
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={optionPrice}
+                    onChange={e => setOptionPrice(e.target.value)}
+                  />
+                  {optionFormErrors.priceModifier && (
+                    <span className="promo-field-error">{optionFormErrors.priceModifier}</span>
+                  )}
+                </div>
+
+                <div className="promo-field">
+                  <label htmlFor="opt-subcategory">Підкатегорія</label>
+                  <input
+                    id="opt-subcategory"
+                    type="text"
+                    value={optionSubCategory}
+                    onChange={e => setOptionSubCategory(e.target.value)}
+                  />
+                </div>
+
+                <div className="promo-field">
+                  <label htmlFor="opt-group">Група (optionGroup)</label>
+                  <input
+                    id="opt-group"
+                    type="text"
+                    value={optionGroup}
+                    onChange={e => setOptionGroup(e.target.value)}
+                  />
+                </div>
+
+                <div className="promo-field">
+                  <label htmlFor="opt-visual">Visual code</label>
+                  <input
+                    id="opt-visual"
+                    type="text"
+                    value={optionVisualCode}
+                    onChange={e => setOptionVisualCode(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div className="options-checkbox-row">
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={optionAvailable}
+                    onChange={e => setOptionAvailable(e.target.checked)}
+                  />
+                  Доступна для вибору
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={optionFactoryDefault}
+                    onChange={e => setOptionFactoryDefault(e.target.checked)}
+                  />
+                  Заводська за замовчуванням
+                </label>
+              </div>
+
+              <div className="promo-form-actions">
+                <button
+                  type="button"
+                  className="promo-cancel-button"
+                  onClick={() => {
+                    resetOptionForm();
+                    setIsOptionFormOpen(false);
+                  }}
+                >
+                  Скасувати
+                </button>
+                <button type="submit" className="promo-submit-button" disabled={isSavingOption}>
+                  {isSavingOption ? 'Збереження…' : 'Зберегти'}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {isLoadingOptions ? (
+            <p className="applications-empty" role="status">Завантажуємо опції…</p>
+          ) : optionsError ? (
+            <p className="applications-error" role="alert">{optionsError}</p>
+          ) : optionsList.length > 0 ? (
+            <div className="applications-table-wrapper">
+              <table className="applications-table">
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Назва</th>
+                    <th>Категорія</th>
+                    <th>Доплата</th>
+                    <th>Статус</th>
+                    <th>Дії</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {optionsList.map(opt => (
+                    <tr key={opt.id}>
+                      <td>#{opt.id}</td>
+                      <td>
+                        <strong>{opt.name}</strong>
+                        {opt.subCategory && <span className="table-date">{opt.subCategory}</span>}
+                      </td>
+                      <td>{opt.category}</td>
+                      <td><strong>+{formatMoney(opt.priceModifier)}</strong></td>
+                      <td>
+                        <span className={`promo-status-badge ${opt.isAvailable ? 'promo-status-active' : 'promo-status-inactive'}`}>
+                          {opt.isAvailable ? 'Активна' : 'Вимкнена'}
+                        </span>
+                      </td>
+                      <td>
+                        <div className="options-actions-cell">
+                          <button
+                            type="button"
+                            className="options-edit-btn"
+                            onClick={() => openEditOption(opt)}
+                          >
+                            Редагувати
+                          </button>
+                          <button
+                            type="button"
+                            className="options-delete-btn"
+                            disabled={deletingOptionId === opt.id}
+                            onClick={() => void handleDeleteOption(opt.id)}
+                          >
+                            {deletingOptionId === opt.id ? 'Видалення…' : 'Видалити'}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <section className="applications-empty">
+              <h2>Опцій для цієї комплектації поки немає</h2>
             </section>
           )}
         </>

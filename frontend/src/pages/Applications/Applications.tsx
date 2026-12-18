@@ -31,6 +31,7 @@ import type {
   UserTestDriveItem,
 } from '../../api';
 import './Applications.css';
+import { MediaManager } from './MediaManager';
 
 const STATUS_LABELS: Record<OrderStatus, string> = {
   new: 'Нова',
@@ -47,7 +48,7 @@ const TEST_DRIVE_STATUS_LABELS: Record<TestDriveStatus, string> = {
 };
 
 type SortOrder = 'newest' | 'oldest';
-type AdminTab = 'applications' | 'test-drives' | 'promo-codes';
+type AdminTab = 'applications' | 'test-drives' | 'promo-codes' | 'media';
 
 interface PromoFormErrors {
   code?: string;
@@ -418,7 +419,7 @@ export function Applications({ headingLevel = 1 }: { headingLevel?: 1 | 2 } = {}
           >
             Тест-драйви
           </button>
-          <button
+                    <button
             type="button"
             role="tab"
             aria-selected={activeTab === 'promo-codes'}
@@ -426,6 +427,15 @@ export function Applications({ headingLevel = 1 }: { headingLevel?: 1 | 2 } = {}
             onClick={() => setActiveTab('promo-codes')}
           >
             Промокоди
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'media'}
+            className={`admin-tab ${activeTab === 'media' ? 'is-active' : ''}`}
+            onClick={() => setActiveTab('media')}
+          >
+            Медіа (2D/3D)
           </button>
         </div>
       )}
@@ -689,12 +699,14 @@ export function Applications({ headingLevel = 1 }: { headingLevel?: 1 | 2 } = {}
                 </tbody>
               </table>
             </div>
-          ) : (
+                    ) : (
             <section className="applications-empty">
               <h2>Промокодів поки немає</h2>
             </section>
           )}
         </>
+      ) : isAdmin && activeTab === 'media' ? (
+        <MediaManager />
       ) : (
         <>
           {createdApplicationId && (

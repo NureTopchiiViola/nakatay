@@ -21,6 +21,7 @@ import './CarDetails.css';
 import { useCarComparison } from '../../context/useCarComparison';
 import { useFavorites } from '../../context/useFavorites';
 import { useAuthModal } from '../../context/useAuthModal';
+import { useChatContext } from '../../context/ChatContext';
 
 const mockCar: CarDetailsData = {
   id: 1,
@@ -57,6 +58,18 @@ export function CarDetails() {
   const currentlyFavorite = isAuthenticated && car ? isFavorite(car.id) : false;
 
   const [openAccordion, setOpenAccordion] = useState<string | null>(null);
+  const { setPageContext, clearPageContext } = useChatContext();
+
+    useEffect(() => {
+      if (!car) return;
+      setPageContext({
+        carId: car.carModelId ?? car.id,
+        trimId: car.id,
+        label: `${car.brand} ${car.modelName} ${car.trimName}`.trim(),
+      });
+      return () => clearPageContext();
+    }, [car, setPageContext, clearPageContext]);
+
 
   const toggleAccordion = (section: string) => {
     setOpenAccordion(openAccordion === section ? null : section);

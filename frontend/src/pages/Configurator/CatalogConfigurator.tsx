@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { MdDirectionsCarFilled } from 'react-icons/md';
 import { createPublicCustomBuildShare, saveCustomBuild } from '../../api';
 import { useAuthModal } from '../../context/useAuthModal';
+import { useChatContext } from '../../context/ChatContext';
 import { CarViewer } from './CarViewer';
 import { ResetConfiguration } from './ResetConfiguration';
 import { MODEL_NAME, PAINTS, INTERIORS, formatMoney } from './configuration';
@@ -49,6 +50,20 @@ export function CatalogConfigurator({ search }: { search: string }) {
 function CatalogEditor({ session, initialOptions }: { session: CatalogSession; initialOptions: CatalogOption[] }) {
   const navigate = useNavigate();
   const { openAuthModal } = useAuthModal();
+  const { setPageContext, clearPageContext } = useChatContext();
+
+    useEffect(() => {
+      const params = new URLSearchParams(window.location.search);
+      const carIdParam = params.get('carId');
+      const carIdFromQuery = carIdParam && /^\d+$/.test(carIdParam) ? Number(carIdParam) : null;
+      setPageContext({
+        carId: carIdFromQuery !== null && Number.isSafeInteger(carIdFromQuery) ? carIdFromQuery : null,
+        trimId: session.trimId ?? null,
+        label: session.title ? `Конфігуратор · ${session.title}` : 'Конфігуратор',
+      });
+      return () => clearPageContext();
+    }, [session.trimId, session.title, setPageContext, clearPageContext]);
+
   const [selection, setSelection] = useState(initialOptions);
   const availableTabs = tabs.filter(([category]) => session.options.some(option => option.category === category));
   const [tab, setTab] = useState<(typeof tabs)[number][0]>(availableTabs[0]?.[0] ?? 'EXTERIOR');

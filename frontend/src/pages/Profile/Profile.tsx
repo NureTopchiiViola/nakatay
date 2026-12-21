@@ -4,12 +4,14 @@ import { fetchUserProfile, type UserProfile } from '../../api';
 import { Button } from '../../components/ui/Button';
 import { Applications } from '../Applications/Applications';
 import { MyBuilds } from './MyBuilds';
+import { MyTestDrives } from './MyTestDrives';
 import './Profile.css';
 
 const PROFILE_TABS = [
   { id: 'profile', label: 'Профіль' },
   { id: 'builds', label: 'Мої збірки' },
   { id: 'orders', label: 'Історія заявок' },
+  { id: 'test-drives', label: 'Тест-драйви' },
 ] as const;
 type ProfileTab = typeof PROFILE_TABS[number]['id'];
 
@@ -142,6 +144,7 @@ export function Profile() {
         )}
         {activeTab === 'builds' && <MyBuilds />}
         {activeTab === 'orders' && <Applications headingLevel={2} />}
+        {activeTab === 'test-drives' && <MyTestDrives />}
       </div>
     </div>
   );

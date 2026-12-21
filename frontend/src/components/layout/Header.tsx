@@ -40,9 +40,6 @@ export function Header() {
           <NavLink to="/" end className={({ isActive }) => isActive ? 'active' : undefined}>
             Автомобілі
           </NavLink>
-          <NavLink to="/test-drive" className={({ isActive }) => isActive ? 'active' : undefined}>
-            Тест-драйв
-          </NavLink>
           <NavLink to="/create" className={({ isActive }) => isActive ? 'active' : undefined}>
             Створити
           </NavLink>
